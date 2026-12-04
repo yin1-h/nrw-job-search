@@ -1,0 +1,79 @@
+# ===== NRW job search: jobs you can start NOW as a student =====
+# Werkstudent, HiWi (studentische Hilfskraft), internships.
+# Run:  python job_search.py --config config_student.yaml --no-llm
+
+search_terms:
+  - Werkstudent Data Science
+  - Werkstudent Machine Learning
+  - Werkstudent KI
+  - Werkstudent Python
+  - Werkstudent Data Analytics
+  - Werkstudent Software
+  - Werkstudent Batterie
+  - Working Student Data
+  - Studentische Hilfskraft
+  - Praktikum Data Science
+  - Praktikum Machine Learning
+
+# Aachen first (your thesis is there); Köln / Düsseldorf only make sense with hybrid or remote work
+cities: [Aachen, Düren, Köln, Düsseldorf, Bonn]
+radius_km: 30
+
+days_back: 30
+# 1 = regular job (Werkstudent ads are listed here), 34 = internship/trainee
+offer_types: [1, 34]
+max_details_per_run: 300
+
+use_indeed: true
+indeed_results_per_term: 30
+
+keywords:
+  # small weights: every result is a student job anyway, so the tech keywords below decide the ranking
+  werkstudent: 1
+  working student: 1
+  studentische hilfskraft: 1
+  hiwi: 1
+  remote: 2
+  homeoffice: 2
+  hybrid: 1
+  flexible arbeitszeit: 2
+  python: 2
+  machine learning: 3
+  maschinelles lernen: 3
+  deep learning: 2
+  pytorch: 2
+  data science: 2
+  datenanalyse: 2
+  sql: 1
+  batterie: 4
+  battery: 4
+  bms: 3
+  simulation: 2
+  zeitreihen: 2
+  time series: 2
+  llm: 3
+  large language model: 3
+  retrieval-augmented: 2
+  nlp: 2
+  knowledge graph: 3
+  sprachmodell: 3
+  embedding: 2
+  vektorsuche: 2
+  vector search: 2
+  # bad signs for a job you want right now
+  senior: -6
+  head of: -6
+  teamleiter: -6
+  berufserfahrung: -2
+  abgeschlossenes studium: -3
+  ausbildung zum: -8
+  bachelorarbeit: -4
+  masterarbeit: -4
+  abschlussarbeit: -4
+  pflichtpraktikum: -4  # mandatory internships are only for students whose program requires one
+
+use_llm: false
+llm_model: claude-opus-5-5
+llm_top_n: 10
+min_keyword_score: 4
+letter_language: auto

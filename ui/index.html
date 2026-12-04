@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NRW Job Board</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --line: #e3e6ea; --text: #1d2229; --muted: #66707c;
+    --accent: #1f5fbf; --accent-soft: #e8f0fc; --mark: #fff1a8;
+    --s-interested: #1f7a3a; --s-applied: #1f5fbf; --s-interview: #8a4bd1; --s-rejected: #9aa1a9; --s-ignore: #b9bec4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  input[type=search] { width: 240px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+  select, button { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  label { color: var(--muted); display: flex; align-items: center; gap: 4px; }
+  .count { color: var(--muted); margin-left: auto; }
+  main { flex: 1; display: grid; grid-template-columns: minmax(340px, 38%) 1fr; min-height: 0; }
+  #list { overflow-y: auto; border-right: 1px solid var(--line); background: var(--panel); }
+  .item { padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; display: grid; grid-template-columns: 38px 1fr; gap: 10px; }
+  .item:hover { background: #f3f6fa; }
+  .item.sel { background: var(--accent-soft); }
+  .score { font-weight: 700; font-size: 15px; text-align: center; padding-top: 2px; font-variant-numeric: tabular-nums; }
+  .t { font-weight: 600; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  .badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; margin-left: 4px; color: #fff; vertical-align: 1px; }
+  .badge.new { background: #d9822b; }
+  .st-interested { background: var(--s-interested); } .st-applied { background: var(--s-applied); }
+  .st-interview { background: var(--s-interview); } .st-rejected { background: var(--s-rejected); } .st-ignore { background: var(--s-ignore); }
+  .item.dim { opacity: .55; }
+  #detail { overflow-y: auto; padding: 20px 28px 60px; }
+  #detail h2 { margin: 0 0 4px; font-size: 20px; }
+  .meta { color: var(--muted); margin-bottom: 12px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+  .actions a.btn { text-decoration: none; padding: 6px 12px; border-radius: 6px; background: var(--accent); color: #fff; }
+  .stbtn.on { color: #fff; border-color: transparent; }
+  textarea { width: 100%; min-height: 60px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; resize: vertical; }
+  .hits { font-size: 12.5px; color: var(--muted); margin: 6px 0 14px; }
+  .desc { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 22px; max-width: 900px; }
+  .desc h4 { margin: 14px 0 4px; }
+  .desc ul { margin: 4px 0; padding-left: 20px; }
+  mark { background: var(--mark); padding: 0 1px; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  .letter { background: var(--panel); border: 2px solid var(--accent-soft); border-radius: 8px; padding: 14px 18px; margin: 4px 0 16px; max-width: 900px; }
+  .lhead { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+  #lsubject { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-weight: 600; margin-bottom: 6px; }
+  #ltext { min-height: 360px; font-size: 14px; line-height: 1.55; }
+  .err { color: #b3261e; }
+  #runlog { position: fixed; right: 16px; bottom: 16px; width: 520px; max-height: 240px; overflow: auto; background: #1d2229; color: #d8dde3; font: 12px/1.4 Consolas, monospace; padding: 10px; border-radius: 8px; white-space: pre-wrap; display: none; }
+  .hint { color: var(--muted); font-size: 12px; }
+  @media (max-width: 800px) {  /* narrow window: list on top, details below */
+    main { grid-template-columns: 1fr; grid-template-rows: 40% 1fr; }
+    #list { border-right: 0; border-bottom: 1px solid var(--line); }
+    #detail { padding: 14px 16px 40px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>NRW Job Board</h1>
+  <input type="search" id="q" placeholder="Search title, company, location, text…">
+  <select id="fstatus">
+    <option value="">All statuses</option>
+    <option value="none">No status</option>
+    <option value="interested">Interested</option>
+    <option value="applied">Applied</option>
+    <option value="interview">Interview</option>
+    <option value="rejected">Rejected</option>
+    <option value="ignore">Not interested</option>
+  </select>
+  <select id="fsource"><option value="">All sources</option><option>Arbeitsagentur</option><option>Indeed</option></select>
+  <label>Min. score <input type="number" id="minscore" value="5" style="width:56px"></label>
+  <select id="sort"><option value="score">Sort by score</option><option value="date">Sort by date</option></select>
+  <select id="jobtype" title="Student jobs: Werkstudent, HiWi, internship (no thesis or senior roles)">
+    <option value="now">Student jobs (start now)</option>
+    <option value="after">Full-time jobs (after graduation)</option>
+    <option value="all">All job types</option>
+  </select>
+  <label><input type="checkbox" id="hideignored" checked> Hide "not interested"</label>
+  <span class="count" id="count"></span>
+  <button class="primary" id="runbtn" title="Runs job_search.py (without Claude)">🔄 Search new jobs</button>
+</header>
+<main>
+  <div id="list"></div>
+  <div id="detail"><div class="empty">← Click a job on the left to see the details<br><span class="hint">Shortcuts: j / k next / previous, o open original page</span></div></div>
+</main>
+<div id="runlog"></div>
+
+<script>
+const STATUS = {interested: "Interested", applied: "Applied", interview: "Interview", rejected: "Rejected", ignore: "Not interested"};
+const STUDENT = /werkstudent|working student|studentische|hilfskraft|hiwi|praktik|intern(ship)?\b/i;
+const THESIS = /bachelorand|masterand|bachelorarbeit|masterarbeit|abschlussarbeit|thesis/i;
+const SENIOR = /senior|\blead\b|head of|principal|teamleit|ausbildung/i;
+function jobType(title) {
+  if (THESIS.test(title) || SENIOR.test(title)) return "other";
+  return STUDENT.test(title) ? "now" : "after";
+}
+let jobs = [], shown = [], selId = null, latestRun = "";
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+async function loadJobs() {
+  jobs = await (await fetch("/api/jobs")).json();
+  // "new" = first seen on the latest search day (run folders are "2026-12-03" or "2026-12-03_student")
+  for (const j of jobs) j.first_day = String(j.first_seen).slice(0, 10);
+  latestRun = jobs.reduce((m, j) => j.first_day > m ? j.first_day : m, "");
+  if (!jobs.some(j => j.first_day !== latestRun)) latestRun = "-";  // only one search day so far: nothing is "new"
+  render();
+}
+
+function filtered() {
+  const q = $("q").value.trim().toLowerCase();
+  const fs = $("fstatus").value, src = $("fsource").value;
+  const min = parseFloat($("minscore").value) || -99;
+  let out = jobs.filter(j => {
+    if (q && !`${j.title} ${j.company} ${j.location} ${j.description}`.toLowerCase().includes(q)) return false;
+    if (fs === "none" ? j.status : fs && j.status !== fs) return false;
+    if (src && j.source !== src) return false;
+    if ((j.kw_score ?? 0) < min) return false;
+    const jt = $("jobtype").value;
+    if (jt !== "all" && jobType(j.title) !== jt) return false;
+    if ($("hideignored").checked && j.status === "ignore" && fs !== "ignore") return false;
+    return true;
+  });
+  const bydate = $("sort").value === "date";
+  // Interested first, then interview / applied, then the rest; rejected and not interested at the end
+  const rank = {interested: 0, interview: 1, applied: 2, "": 3, rejected: 4, ignore: 5};
+  out.sort((a, b) => (rank[a.status || ""] - rank[b.status || ""]) ||
+                     (bydate ? String(b.posted).localeCompare(String(a.posted))
+                             : (b.kw_score - a.kw_score) || String(b.posted).localeCompare(String(a.posted))));
+  return out;
+}
+
+function render() {
+  shown = filtered();
+  $("count").textContent = `${shown.length} / ${jobs.length} jobs`;
+  $("list").innerHTML = shown.length ? shown.map(j => `
+    <div class="item ${j.id === selId ? "sel" : ""} ${["rejected", "ignore"].includes(j.status) ? "dim" : ""}" data-id="${esc(j.id)}">
+      <div class="score">${j.kw_score ?? ""}</div>
+      <div>
+        <div class="t">${esc(j.title)}${j.first_day === latestRun ? '<span class="badge new">new</span>' : ""}${j.status ? `<span class="badge st-${j.status}">${STATUS[j.status]}</span>` : ""}</div>
+        <div class="sub">${esc(j.company)} · ${esc(j.location)} · ${esc(String(j.posted).slice(0, 10))} · ${esc(j.source)}</div>
+      </div>
+    </div>`).join("") : '<div class="empty">No jobs match the filters</div>';
+  if (selId && !shown.some(j => j.id === selId)) selId = null;
+}
+
+// minimal markdown -> HTML (postings use **bold**, # headings, * / - bullets)
+function md(text, words) {
+  const lines = esc(text).replace(/\\([*_#\-])/g, "$1").split(/\n/);
+  let html = "", inList = false;
+  for (let line of lines) {
+    line = line.trim();
+    const li = line.match(/^[*\-•]\s+(.*)/);
+    if (li && !inList) { html += "<ul>"; inList = true; }
+    if (!li && inList) { html += "</ul>"; inList = false; }
+    if (!line) continue;
+    let s = (li ? li[1] : line).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*\*/g, "");
+    const h = s.match(/^#{1,6}\s*(.*)/);
+    html += h ? `<h4>${h[1]}</h4>` : li ? `<li>${s}</li>` : `<p>${s}</p>`;
+  }
+  if (inList) html += "</ul>";
+  for (const w of words) {  // highlight matched keywords outside of tags
+    const re = new RegExp(`(?![^<]*>)(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi");
+    html = html.replace(re, "<mark>$1</mark>");
+  }
+  return html;
+}
+
+function showDetail(id) {
+  selId = id;
+  const j = jobs.find(x => x.id === id);
+  if (!j) return;
+  document.querySelectorAll(".item").forEach(el => el.classList.toggle("sel", el.dataset.id === id));
+  const words = (j.kw_hits || "").split(",").map(s => s.trim().replace(/\([+-]?\d+\)$/, "")).filter(w => w.length > 2);
+  $("detail").innerHTML = `
+    <h2>${esc(j.title)}</h2>
+    <div class="meta">${esc(j.company)} · ${esc(j.location)} · posted ${esc(String(j.posted).slice(0, 10))} · source ${esc(j.source)} · score <b>${j.kw_score}</b></div>
+    <div class="actions">
+      <a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">🔗 Open original page</a>
+      ${j.company_url ? `<a class="btn" style="background:#5b6573" href="${esc(/^https?:/.test(j.company_url) ? j.company_url : "https://" + j.company_url)}" target="_blank" rel="noopener">🏢 Company website</a>` : ""}
+      <span class="hint">Status:</span>
+      ${Object.entries(STATUS).map(([k, v]) => `<button class="stbtn ${j.status === k ? "on st-" + k : ""}" data-st="${k}">${v}</button>`).join("")}
+    </div>
+    <textarea id="note" placeholder="Notes: date applied, contact person, interview dates…">${esc(j.note)}</textarea>
+    <div class="actions">
+      <span class="hint">Cover letter:</span>
+      <button class="lbtn" data-lang="de">✍ Anschreiben (Deutsch)</button>
+      <button class="lbtn" data-lang="en">✍ Cover letter (English)</button>
+      <span class="hint" id="lsaved"></span>
+    </div>
+    <div id="letterbox"></div>
+    <div class="hits">Matched keywords: ${esc(j.kw_hits || "none")}</div>
+    <div class="desc">${j.description ? md(j.description, words) : '<p class="hint">No description was downloaded; use "Open original page".</p>'}</div>`;
+  $("detail").scrollTop = 0;
+  document.querySelectorAll(".stbtn").forEach(b => b.onclick = () => setStatus(j, j.status === b.dataset.st ? "" : b.dataset.st));
+  let t;
+  $("note").oninput = e => { clearTimeout(t); t = setTimeout(() => save(j, {note: e.target.value}), 600); };
+  // a saved letter opens the editor; otherwise the button writes a new one
+  document.querySelectorAll(".lbtn").forEach(b => b.onclick = () => openLetter(j, b.dataset.lang));
+  showSavedLetters(j);
+}
+
+// ---------------------------------------------------------------- cover letters
+const LNAME = {de: "German", en: "English"};
+const api = (path, body) => fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+const getLetter = async (j, lang) => (await fetch(`/api/letter?id=${encodeURIComponent(j.id)}&lang=${lang}`)).json();
+
+async function showSavedLetters(j) {
+  const found = [];
+  for (const lang of ["de", "en"]) {
+    const d = await getLetter(j, lang);
+    if (selId !== j.id) return;
+    if (d.text) found.push(LNAME[lang]);
+    if (d.state === "running") pollLetter(j, lang);
+  }
+  $("lsaved").textContent = found.length ? `saved: ${found.join(", ")} (click to open)` : "";
+}
+
+async function openLetter(j, lang) {
+  const d = await getLetter(j, lang);
+  if (d.text) return renderLetter(j, lang, d);
+  if (d.state === "running") return pollLetter(j, lang);
+  writeLetter(j, lang);
+}
+
+async function writeLetter(j, lang) {
+  const r = await api("/api/letter", {id: j.id, lang});
+  if (!r.ok && r.status !== 409) { $("letterbox").innerHTML = `<p class="err">${esc((await r.json()).error)}</p>`; return; }
+  pollLetter(j, lang);
+}
+
+async function pollLetter(j, lang) {
+  if (selId !== j.id) return;
+  const d = await getLetter(j, lang);
+  if (selId !== j.id) return;
+  if (d.state === "running") {
+    $("letterbox").innerHTML = `<div class="letter"><p class="hint">⏳ Writing the ${LNAME[lang]} letter with RWTHgpt… (usually 20–90 s)</p></div>`;
+    setTimeout(() => pollLetter(j, lang), 2500);
+  } else if (d.state === "error") {
+    $("letterbox").innerHTML = `<div class="letter"><p class="err">⚠ ${esc(d.error)}</p><button id="lretry">Try again</button></div>`;
+    $("lretry").onclick = () => writeLetter(j, lang);
+  } else if (d.text) {
+    renderLetter(j, lang, d);
+    showSavedLetters(j);
+  }
+}
+
+function renderLetter(j, lang, d) {
+  $("letterbox").innerHTML = `
+    <div class="letter">
+      <div class="lhead"><b>${LNAME[lang]} cover letter</b>
+        <span class="hint">Only facts from profile.md are used, but check every sentence before sending.</span></div>
+      <input id="lsubject" value="${esc(d.subject || "")}" placeholder="Subject">
+      <textarea id="ltext" rows="18">${esc(d.text || "")}</textarea>
+      <div class="actions">
+        <button id="lsave">💾 Save</button>
+        <button id="lpdf" class="primary">📄 Make PDF</button>
+        <button id="lcopy">📋 Copy text</button>
+        <button id="lnew">↻ Write a new version</button>
+        <button id="lclose">✕ Close</button>
+        <span class="hint" id="lmsg">${d.saved ? "saved " + esc(d.saved.replace("T", " ")) : ""}</span>
+      </div>
+    </div>`;
+  const cur = () => ({id: j.id, lang, subject: $("lsubject").value, text: $("ltext").value});
+  $("lsave").onclick = async () => { await api("/api/letter/save", cur()); $("lmsg").textContent = "saved ✔"; showSavedLetters(j); };
+  $("lcopy").onclick = async () => { await navigator.clipboard.writeText(`${$("lsubject").value}\n\n${$("ltext").value}`); $("lmsg").textContent = "copied ✔"; };
+  $("lnew").onclick = () => { if (confirm("Replace this letter with a newly written one? Your edits will be lost.")) writeLetter(j, lang); };
+  $("lclose").onclick = () => $("letterbox").innerHTML = "";
+  $("lpdf").onclick = async () => {
+    $("lmsg").textContent = "building PDF…";
+    const r = await api("/api/letter/pdf", cur());
+    const res = await r.json();
+    if (!r.ok) { $("lmsg").innerHTML = `<span class="err">${esc(res.error)}</span>`; return; }
+    $("lmsg").innerHTML = `PDF ready: <a href="${esc(res.url)}" target="_blank">open</a> · <span title="${esc(res.path)}">saved in applications/</span>`;
+    window.open(res.url, "_blank");
+  };
+}
+
+async function save(j, fields) {
+  Object.assign(j, fields);
+  await fetch("/api/status", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: j.id, ...fields})});
+}
+
+async function setStatus(j, st) {
+  await save(j, {status: st});
+  render(); showDetail(j.id);
+}
+
+$("list").onclick = e => { const it = e.target.closest(".item"); if (it) showDetail(it.dataset.id); };
+["q", "fstatus", "fsource", "minscore", "sort", "jobtype", "hideignored"].forEach(id => $(id).addEventListener("input", render));
+
+document.addEventListener("keydown", e => {
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+  const i = shown.findIndex(j => j.id === selId);
+  if (e.key === "j" || e.key === "ArrowDown") { const n = shown[Math.min(i + 1, shown.length - 1)]; if (n) { showDetail(n.id); document.querySelector(".item.sel")?.scrollIntoView({block: "nearest"}); } e.preventDefault(); }
+  if (e.key === "k" || e.key === "ArrowUp") { const n = shown[Math.max(i - 1, 0)]; if (n) { showDetail(n.id); document.querySelector(".item.sel")?.scrollIntoView({block: "nearest"}); } e.preventDefault(); }
+  if (e.key === "o" && selId) window.open(jobs.find(j => j.id === selId).url, "_blank");
+});
+
+// run a new search in the background and follow its log
+$("runbtn").onclick = async () => {
+  // student view searches Werkstudent / HiWi jobs, the other views search full-time jobs
+  const config = $("jobtype").value === "now" ? "config_student.yaml" : "config.yaml";
+  const r = await fetch("/api/run", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({config})});
+  if (!r.ok) { alert("A search is already running"); return; }
+  pollRun();
+};
+async function pollRun() {
+  const s = await (await fetch("/api/run")).json();
+  $("runlog").style.display = s.log || s.running ? "block" : "none";
+  $("runlog").textContent = (s.running ? "Searching… (about 5–10 minutes)\n\n" : "Search finished ✔\n\n") + s.log;
+  $("runlog").scrollTop = 1e9;
+  $("runbtn").disabled = s.running;
+  if (s.running) setTimeout(pollRun, 3000);
+  else { await loadJobs(); setTimeout(() => $("runlog").style.display = "none", 8000); }
+}
+
+loadJobs();
+fetch("/api/run").then(r => r.json()).then(s => { if (s.running) pollRun(); });
+</script>
+</body>
+</html>

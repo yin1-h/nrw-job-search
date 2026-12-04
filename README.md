@@ -1,0 +1,23 @@
+# NRW Job Board
+
+A small local tool for job hunting in North Rhine-Westphalia (Germany) as a student or graduate.
+
+- **Search**: daily search of the official Bundesagentur für Arbeit job board API and Indeed (via [JobSpy](https://github.com/speedyapply/JobSpy)) for full-time and student jobs (Werkstudent / HiWi), with de-duplication across runs.
+- **Score**: free keyword scoring (weights in `config.yaml` / `config_student.yaml`).
+- **Board**: local web UI (`app.py`, stdlib HTTP server + vanilla JS) with the full posting text, keyword highlighting, filters, status tracking (Interested / Applied / Interview / Rejected) and notes.
+- **Cover letters**: one click writes a German or English letter (Anschreiben) with any OpenAI-compatible LLM endpoint, using only the facts in your `profile.md`; edit it in the browser and export a PDF via LaTeX.
+
+It does **not** apply automatically: you read, edit and send every application yourself.
+
+## Setup
+
+```
+pip install pyyaml requests pandas python-jobspy openai
+cp profile.example.md profile.md            # your facts for the letters
+cp personal.example.yaml personal.yaml      # sender address + path to the .env with the API key
+python app.py                               # opens http://localhost:8780
+```
+
+PDF export needs `pdflatex` (MiKTeX or TeX Live). `profile.md`, `personal.yaml` and all results (`data/`, `output/`, `applications/`, `cv/`) are git-ignored.
+
+Command-line search: `python job_search.py --no-llm` (full-time) or `python job_search.py --config config_student.yaml --no-llm` (student jobs). `daily_search.bat` runs both and can be scheduled with the Windows Task Scheduler.

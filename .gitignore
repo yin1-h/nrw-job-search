@@ -1,0 +1,12 @@
+# personal data (stays on this computer)
+profile.md
+personal.yaml
+.env
+cv/
+applications/
+data/
+output/
+
+# caches
+__pycache__/
+*.pyc

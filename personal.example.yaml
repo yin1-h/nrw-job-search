@@ -1,0 +1,10 @@
+# Personal settings: copy this file to personal.yaml (which is not committed to git) and fill it in.
+# It is merged into the `letter` section of config.yaml.
+# .env file with OPENAI_API_KEY and OPENAI_API_BASE (any OpenAI-compatible endpoint)
+env_file: path/to/.env
+sender:                    # header of the PDF letter
+  name: Your Name
+  email: you@example.com
+  phone: +49 000 0000000
+  linkedin: linkedin.com/in/your-profile
+  city: Aachen
