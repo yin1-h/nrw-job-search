@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import yaml
 
 import interview
+import keywords
 import letters
 
 HERE = Path(__file__).resolve().parent
@@ -126,10 +127,16 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/jobs":
             status = load_status()
             jobs = load_jobs()
+            # scores always follow the current keyword files (student runs use the student keywords)
+            compiled = {k: keywords.compile_groups(keywords.load(k)) for k in keywords.FILES}
             for j in jobs:
+                j["kw_score"], j["kw_hits"] = keywords.score(j, compiled[keywords.kind_of(j["run"])])
                 j["status"] = status.get(j["id"], {}).get("status", "")
                 j["note"] = status.get(j["id"], {}).get("note", "")
             self.send(200, jobs)
+        elif url.path == "/api/keywords":
+            kind = parse_qs(url.query).get("kind", ["full"])[0]
+            self.send(200, keywords.load(kind) if kind in keywords.FILES else [])
         elif self.path == "/api/run":
             running = run_proc is not None and run_proc.poll() is None
             log = RUN_LOG.read_text(encoding="utf-8", errors="replace")[-3000:] if RUN_LOG.exists() else ""
@@ -176,6 +183,16 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 rel = pdf.relative_to(letters.APPS).as_posix()
                 self.send(200, {"url": "/files/" + rel, "path": str(pdf)})
+        elif self.path == "/api/keywords":  # save the keyword groups of one search
+            if body.get("kind") not in keywords.FILES or not isinstance(body.get("groups"), list):
+                self.send(400, {"error": "unknown kind or no groups"})
+                return
+            self.send(200, keywords.save(body["kind"], body["groups"]))
+        elif self.path == "/api/keywords/suggest":  # synonyms / translations for one group, from the LLM
+            try:
+                self.send(200, keywords.suggest([str(t) for t in body.get("terms", [])][:10], load_cfg()))
+            except Exception as e:
+                self.send(500, {"error": str(e)})
         elif self.path in ("/api/interview/turn", "/api/interview/feedback"):
             job = find_job(body.get("id", ""))
             lang, style, history = body.get("lang"), body.get("style", "realistic"), body.get("history", [])

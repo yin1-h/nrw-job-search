@@ -33,58 +33,8 @@ use_indeed: true
 indeed_results_per_term: 30
 
 # --- Keyword pre-scoring (free, no LLM) ---
-# weight > 0: good sign; weight < 0: bad sign. Matched case-insensitively in title + description.
-keywords:
-  python: 2
-  machine learning: 3
-  maschinelles lernen: 3
-  deep learning: 2
-  pytorch: 2
-  data science: 2
-  batterie: 4
-  battery: 4
-  zellalterung: 4
-  alterung: 2
-  degradation: 3
-  state of health: 5
-  soh: 3
-  bms: 3
-  batteriemanagement: 3
-  energiespeicher: 3
-  elektrochem: 3
-  simulation: 2
-  modellierung: 2
-  pybamm: 5
-  zeitreihen: 2
-  time series: 2
-  llm: 3
-  large language model: 3
-  retrieval-augmented: 2   # not "rag": that would also match German "Vertrag", "Auftrag"
-  nlp: 2
-  knowledge graph: 3
-  sprachmodell: 3
-  embedding: 2
-  vektorsuche: 2
-  vector search: 2
-  berufseinsteiger: 3
-  absolvent: 3
-  graduate: 3
-  trainee: 4
-  einstiegsprogramm: 3
-  direkteinstieg: 3
-  junior: 2
-  senior: -4
-  lead: -2
-  head of: -6
-  principal: -5
-  teamleiter: -4
-  mindestens 5 jahre: -5
-  5+ jahre: -5
-  5+ years: -5
-  ausbildung zum: -8
-  werkstudent: -3
-  praktikum: -3
-  zeitarbeit: -2
+# Weights, synonyms and translations are in keywords.yaml;
+# edit them with "Keywords" in the job board (python app.py) or by hand.
 
 # --- LLM step (Claude API): fit check + cover letter draft for the best jobs ---
 use_llm: true

@@ -20,6 +20,8 @@ import pandas as pd
 import requests
 import yaml
 
+import keywords
+
 HERE = Path(__file__).resolve().parent
 SEEN_FILE = HERE / "data" / "seen.json"
 BA_BASE = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service"
@@ -128,14 +130,9 @@ def dedupe_same_posting(jobs):
 
 
 # ----------------------------------------------------------------- scoring
-def keyword_score(job, keywords):
-    text = f"{job['title']} {job['title']} {job['description']}".lower()  # title counts double
-    score, hits = 0, []
-    for kw, w in keywords.items():
-        if kw.lower() in text:
-            score += w
-            hits.append(f"{kw}({w:+d})")
-    return score, ", ".join(hits)
+def keyword_score(job, compiled):
+    """Score of one job; compiled = keywords.compile_groups(...) (see keywords.py)."""
+    return keywords.score(job, compiled)
 
 
 # --------------------------------------------------------------------- LLM
@@ -257,8 +254,9 @@ def main():
         time.sleep(0.15)
 
     print("3) Keyword scoring ...")
+    compiled = keywords.compile_groups(keywords.load(keywords.kind_of(cfg_path.name)))
     for j in new.values():
-        j["kw_score"], j["kw_hits"] = keyword_score(j, cfg["keywords"])
+        j["kw_score"], j["kw_hits"] = keyword_score(j, compiled)
     ranked = sorted(new.values(), key=lambda j: j["kw_score"], reverse=True)
 
     out_dir = HERE / "output" / run_name

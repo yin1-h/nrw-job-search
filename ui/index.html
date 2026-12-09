@@ -53,7 +53,16 @@
   #runlog { position: fixed; right: 16px; bottom: 16px; width: 520px; max-height: 240px; overflow: auto; background: #1d2229; color: #d8dde3; font: 12px/1.4 Consolas, monospace; padding: 10px; border-radius: 8px; white-space: pre-wrap; display: none; }
   .hint { color: var(--muted); font-size: 12px; }
   /* mock interview window */
-  #iv { position: fixed; inset: 0; background: rgba(20, 25, 30, .45); display: none; z-index: 10; }
+  #iv, #kw { position: fixed; inset: 0; background: rgba(20, 25, 30, .45); display: none; z-index: 10; }
+  /* keyword editor */
+  .kwtable { width: 100%; border-collapse: collapse; background: var(--panel); }
+  .kwtable th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12.5px; padding: 6px 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+  .kwtable td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .kwtable input.terms { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+  .kwtable input.w { width: 64px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; text-align: right; }
+  .kwtable tr.neg input.w { color: #b3261e; }
+  .chip { display: inline-block; margin: 4px 4px 0 0; padding: 1px 8px; border-radius: 10px; background: var(--accent-soft); cursor: pointer; font-size: 12.5px; }
+  .chip:hover { background: #d4e3fa; }
   .ivbox { position: absolute; inset: 20px max(20px, 8%); background: var(--panel); border-radius: 10px; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
   .ivhead { padding: 12px 18px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .ivhead b { font-size: 15px; }
@@ -98,6 +107,7 @@
   </select>
   <label><input type="checkbox" id="hideignored" checked> Hide "not interested"</label>
   <span class="count" id="count"></span>
+  <button id="kwbtn" title="Edit the keywords, synonyms and weights behind the score">⚙ Keywords</button>
   <button class="primary" id="runbtn" title="Runs job_search.py (without Claude)">🔄 Search new jobs</button>
 </header>
 <main>
@@ -105,6 +115,27 @@
   <div id="detail"><div class="empty">← Click a job on the left to see the details<br><span class="hint">Shortcuts: j / k next / previous, o open original page</span></div></div>
 </main>
 <div id="runlog"></div>
+<div id="kw"><div class="ivbox">
+  <div class="ivhead">
+    <b>Keywords behind the score</b>
+    <select id="kwkind">
+      <option value="full">Full-time search (keywords.yaml)</option>
+      <option value="student">Student jobs (keywords_student.yaml)</option>
+    </select>
+    <input type="search" id="kwfilter" placeholder="Filter…" style="width:160px">
+    <span style="margin-left:auto" class="hint" id="kwmsg"></span>
+    <button id="kwadd">＋ Add keyword</button>
+    <button id="kwsave" class="primary">💾 Save &amp; rescore</button>
+    <button id="kwclose">✕ Close</button>
+  </div>
+  <div class="ivchat" style="padding:0 18px 18px">
+    <p class="hint">One row = one concept. Put synonyms and German / English translations in the same row, separated by commas:
+      the weight counts once per row (twice if a term is in the job title). Terms of 4 letters or less (SOH, LLM, KI) only match
+      as whole words; longer terms also match inside words (batterie → Batteriesystem). Negative weight = bad sign.
+      ✨ asks RWTHgpt for synonyms and translations; click a suggestion to add it.</p>
+    <table class="kwtable"><thead><tr><th>Terms (synonyms, translations)</th><th>Weight</th><th></th></tr></thead><tbody id="kwrows"></tbody></table>
+  </div>
+</div></div>
 <div id="iv"><div class="ivbox">
   <div class="ivhead">
     <b id="ivtitle"></b><span class="hint" id="ivclock"></span>
@@ -514,6 +545,97 @@ $("ivclose").onclick = ivClose;
 $("ivinput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ivSend(); } });
 $("ivhands").onchange = () => { if (!$("ivhands").checked) clearTimeout(IV.silence); };
 
+// ---------------------------------------------------------------- keyword editor
+const KW = {kind: "full", dirty: false};
+
+async function kwOpen() {
+  KW.kind = $("jobtype").value === "now" ? "student" : "full";  // the list you are looking at
+  $("kwkind").value = KW.kind;
+  $("kw").style.display = "block";
+  await kwLoad();
+}
+
+async function kwLoad() {
+  const groups = await (await fetch(`/api/keywords?kind=${KW.kind}`)).json();
+  $("kwrows").innerHTML = groups.map(kwRow).join("");
+  KW.dirty = false; $("kwmsg").textContent = `${groups.length} keywords`;
+  kwFilter();
+}
+
+function kwRow(g) {
+  return `<tr class="${g.weight < 0 ? "neg" : ""}">
+    <td><input class="terms" value="${esc(g.terms.join(", "))}" placeholder="e.g. machine learning, maschinelles lernen"><div class="sugg"></div></td>
+    <td><input class="w" type="number" value="${g.weight}"></td>
+    <td style="white-space:nowrap"><button class="kwsug" title="Suggest synonyms and translations">✨</button>
+        <button class="kwdel" title="Delete this keyword">🗑</button></td></tr>`;
+}
+
+function kwCollect() {
+  return [...$("kwrows").rows].map(tr => ({
+    terms: tr.querySelector(".terms").value.split(",").map(s => s.trim()).filter(Boolean),
+    weight: parseInt(tr.querySelector(".w").value, 10) || 0,
+  })).filter(g => g.terms.length);
+}
+
+function kwFilter() {
+  const q = $("kwfilter").value.trim().toLowerCase();
+  for (const tr of $("kwrows").rows) tr.style.display = !q || tr.querySelector(".terms").value.toLowerCase().includes(q) ? "" : "none";
+}
+
+function kwDirty() { KW.dirty = true; $("kwmsg").textContent = "unsaved changes"; }
+
+$("kwrows").addEventListener("input", e => {
+  kwDirty();
+  if (e.target.classList.contains("w")) e.target.closest("tr").classList.toggle("neg", parseInt(e.target.value, 10) < 0);
+});
+$("kwrows").addEventListener("click", async e => {
+  const tr = e.target.closest("tr");
+  if (e.target.classList.contains("kwdel")) { tr.remove(); kwDirty(); return; }
+  if (e.target.classList.contains("chip")) {  // add a suggested term to this row
+    const inp = tr.querySelector(".terms");
+    inp.value = (inp.value.trim() ? inp.value.trim().replace(/,$/, "") + ", " : "") + e.target.dataset.term;
+    e.target.remove(); kwDirty(); return;
+  }
+  if (e.target.classList.contains("kwsug")) {
+    const terms = tr.querySelector(".terms").value.split(",").map(s => s.trim()).filter(Boolean);
+    if (!terms.length) return;
+    const box = tr.querySelector(".sugg");
+    e.target.disabled = true; box.innerHTML = '<span class="hint">asking RWTHgpt…</span>';
+    const r = await api("/api/keywords/suggest", {terms});
+    const d = await r.json();
+    e.target.disabled = false;
+    box.innerHTML = !r.ok ? `<span class="err">${esc(d.error)}</span>` : d.length
+      ? d.map(t => `<span class="chip" data-term="${esc(t)}" title="Click to add">＋ ${esc(t)}</span>`).join("")
+      : '<span class="hint">no further synonyms</span>';
+  }
+});
+
+$("kwbtn").onclick = kwOpen;
+$("kwfilter").oninput = kwFilter;
+$("kwadd").onclick = () => {
+  $("kwfilter").value = ""; kwFilter();
+  $("kwrows").insertAdjacentHTML("afterbegin", kwRow({terms: [], weight: 2}));
+  $("kwrows").rows[0].querySelector(".terms").focus(); kwDirty();
+};
+$("kwkind").onchange = async () => {
+  if (KW.dirty && !confirm("Discard your unsaved changes?")) { $("kwkind").value = KW.kind; return; }
+  KW.kind = $("kwkind").value; await kwLoad();
+};
+$("kwsave").onclick = async () => {
+  $("kwmsg").textContent = "saving and rescoring…";
+  const r = await api("/api/keywords", {kind: KW.kind, groups: kwCollect()});
+  if (!r.ok) { $("kwmsg").innerHTML = `<span class="err">${esc((await r.json()).error)}</span>`; return; }
+  await kwLoad();
+  await loadJobs();
+  if (selId) showDetail(selId);
+  $("kwmsg").textContent = "saved ✔ scores updated";
+};
+function kwClose() {
+  if (KW.dirty && !confirm("Close without saving your changes?")) return;
+  $("kw").style.display = "none";
+}
+$("kwclose").onclick = kwClose;
+
 async function save(j, fields) {
   Object.assign(j, fields);
   await fetch("/api/status", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: j.id, ...fields})});
@@ -530,6 +652,7 @@ $("list").onclick = e => { const it = e.target.closest(".item"); if (it) showDet
 document.addEventListener("keydown", e => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
   if ($("iv").style.display === "block") { if (e.key === "Escape") ivClose(); return; }
+  if ($("kw").style.display === "block") { if (e.key === "Escape") kwClose(); return; }
   const i = shown.findIndex(j => j.id === selId);
   if (e.key === "j" || e.key === "ArrowDown") { const n = shown[Math.min(i + 1, shown.length - 1)]; if (n) { showDetail(n.id); document.querySelector(".item.sel")?.scrollIntoView({block: "nearest"}); } e.preventDefault(); }
   if (e.key === "k" || e.key === "ArrowUp") { const n = shown[Math.max(i - 1, 0)]; if (n) { showDetail(n.id); document.querySelector(".item.sel")?.scrollIntoView({block: "nearest"}); } e.preventDefault(); }

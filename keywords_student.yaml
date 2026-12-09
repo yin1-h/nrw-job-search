@@ -1,0 +1,62 @@
+# Keyword groups for the pre-scoring (edited by the keyword editor in the job board, or by hand).
+# terms: synonyms / translations of one concept; the weight counts once per group (twice if in the title).
+# Terms of 4 letters or less match only as whole words. Negative weight = bad sign.
+
+- terms: ["werkstudent", "working student", "studentische hilfskraft", "wissenschaftliche hilfskraft", "hiwi", "studentische aushilfe"]
+  weight: 1
+- terms: ["remote", "homeoffice", "home office", "mobiles arbeiten"]
+  weight: 2
+- terms: ["hybrid"]
+  weight: 1
+- terms: ["flexible arbeitszeit", "flexible arbeitszeiten", "flexible working hours", "flexible hours", "flexible zeiteinteilung"]
+  weight: 2
+- terms: ["python"]
+  weight: 2
+- terms: ["machine learning", "maschinelles lernen", "maschinellem lernen", "ml"]
+  weight: 3
+- terms: ["deep learning", "neuronale netze", "neural network"]
+  weight: 2
+- terms: ["pytorch"]
+  weight: 2
+- terms: ["data science", "data scientist"]
+  weight: 2
+- terms: ["datenanalyse", "data analysis", "data analytics", "datenauswertung"]
+  weight: 2
+- terms: ["sql"]
+  weight: 1
+- terms: ["batterie", "battery", "batteries", "lithium-ion", "lithium-ionen", "li-ion"]
+  weight: 4
+- terms: ["bms", "batteriemanagement", "battery management"]
+  weight: 3
+- terms: ["simulation", "simulieren"]
+  weight: 2
+- terms: ["zeitreihen", "time series", "time-series"]
+  weight: 2
+- terms: ["llm", "llms", "large language model", "sprachmodell", "language model"]
+  weight: 3
+- terms: ["retrieval-augmented", "retrieval augmented", "rag"]
+  weight: 2
+- terms: ["nlp", "natural language processing", "sprachverarbeitung", "computerlinguistik"]
+  weight: 2
+- terms: ["knowledge graph", "wissensgraph"]
+  weight: 3
+- terms: ["embedding"]
+  weight: 2
+- terms: ["vector search", "vektorsuche", "vector database", "vektordatenbank"]
+  weight: 2
+- terms: ["senior"]
+  weight: -6
+- terms: ["head of", "abteilungsleit", "bereichsleit"]
+  weight: -6
+- terms: ["teamleiter", "teamleitung", "team leader", "gruppenleiter", "gruppenleitung"]
+  weight: -6
+- terms: ["berufserfahrung", "work experience", "professional experience"]
+  weight: -2
+- terms: ["abgeschlossenes studium", "abgeschlossenes hochschulstudium", "completed degree"]
+  weight: -3
+- terms: ["ausbildung zum", "ausbildung zur", "ausbildung als", "apprenticeship"]
+  weight: -8
+- terms: ["bachelorarbeit", "masterarbeit", "abschlussarbeit", "bachelor thesis", "master thesis", "master's thesis"]
+  weight: -4
+- terms: ["pflichtpraktikum", "mandatory internship", "compulsory internship"]
+  weight: -4

@@ -3,7 +3,7 @@
 A small local tool for job hunting in North Rhine-Westphalia (Germany) as a student or graduate.
 
 - **Search**: daily search of the official Bundesagentur für Arbeit job board API and Indeed (via [JobSpy](https://github.com/speedyapply/JobSpy)) for full-time and student jobs (Werkstudent / HiWi), with de-duplication across runs.
-- **Score**: free keyword scoring (weights in `config.yaml` / `config_student.yaml`).
+- **Score**: free keyword scoring. Each keyword is a group of synonyms and German / English translations with one weight (`keywords.yaml`, `keywords_student.yaml`); short terms like SOH or LLM match only as whole words. Edit them in the board with **⚙ Keywords** (✨ suggests synonyms via the LLM); scores update immediately.
 - **Board**: local web UI (`app.py`, stdlib HTTP server + vanilla JS) with the full posting text, keyword highlighting, filters, status tracking (Interested / Applied / Interview / Rejected) and notes.
 - **Cover letters**: one click writes a German or English letter (Anschreiben) with any OpenAI-compatible LLM endpoint, using only the facts in your `profile.md`; edit it in the browser and export a PDF via LaTeX.
 - **Mock interviews**: the LLM plays an interviewer of the company (German or English, friendly / realistic / tough), asks one question at a time based on the posting and your profile, and reads its questions aloud. Answer by typing or by voice (Web Speech API in Chrome / Edge; hands-free mode sends after 3 s of silence). At the end you get feedback on every answer with language corrections and stronger example answers; transcript and feedback are saved in the job's folder.

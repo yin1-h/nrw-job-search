@@ -1,0 +1,80 @@
+# Keyword groups for the pre-scoring (edited by the keyword editor in the job board, or by hand).
+# terms: synonyms / translations of one concept; the weight counts once per group (twice if in the title).
+# Terms of 4 letters or less match only as whole words. Negative weight = bad sign.
+
+- terms: ["python"]
+  weight: 2
+- terms: ["machine learning", "maschinelles lernen", "maschinellem lernen", "ml"]
+  weight: 3
+- terms: ["deep learning", "neuronale netze", "neural network"]
+  weight: 2
+- terms: ["pytorch"]
+  weight: 2
+- terms: ["data science", "data scientist"]
+  weight: 2
+- terms: ["batterie", "battery", "batteries", "lithium-ion", "lithium-ionen", "li-ion"]
+  weight: 4
+- terms: ["zellalterung", "cell aging", "cell ageing", "battery aging", "battery ageing"]
+  weight: 4
+- terms: ["alterung"]
+  weight: 2
+- terms: ["degradation"]
+  weight: 3
+- terms: ["state of health", "soh", "gesundheitszustand", "remaining useful life", "restlebensdauer", "rul"]
+  weight: 5
+- terms: ["bms", "batteriemanagement", "battery management"]
+  weight: 3
+- terms: ["energiespeicher", "energy storage", "stromspeicher", "speichersystem"]
+  weight: 3
+- terms: ["elektrochem", "electrochem"]
+  weight: 3
+- terms: ["simulation", "simulieren"]
+  weight: 2
+- terms: ["modellierung", "modeling", "modelling"]
+  weight: 2
+- terms: ["pybamm"]
+  weight: 5
+- terms: ["zeitreihen", "time series", "time-series"]
+  weight: 2
+- terms: ["llm", "llms", "large language model", "sprachmodell", "language model"]
+  weight: 3
+- terms: ["retrieval-augmented", "retrieval augmented", "rag"]
+  weight: 2
+- terms: ["nlp", "natural language processing", "sprachverarbeitung", "computerlinguistik"]
+  weight: 2
+- terms: ["knowledge graph", "wissensgraph"]
+  weight: 3
+- terms: ["embedding"]
+  weight: 2
+- terms: ["vector search", "vektorsuche", "vector database", "vektordatenbank"]
+  weight: 2
+- terms: ["berufseinsteiger", "berufseinstieg", "absolvent", "graduate", "entry level", "entry-level", "young professional"]
+  weight: 3
+- terms: ["trainee", "einstiegsprogramm", "graduate program", "graduate programme"]
+  weight: 4
+- terms: ["direkteinstieg", "direct entry"]
+  weight: 3
+- terms: ["junior"]
+  weight: 2
+- terms: ["senior"]
+  weight: -4
+- terms: ["lead", "team lead", "tech lead"]
+  weight: -2
+- terms: ["head of", "abteilungsleit", "bereichsleit"]
+  weight: -6
+- terms: ["principal"]
+  weight: -5
+- terms: ["postdoc", "post-doc", "postdoctoral"]
+  weight: -6
+- terms: ["teamleiter", "teamleitung", "team leader", "gruppenleiter", "gruppenleitung"]
+  weight: -4
+- terms: ["mindestens 5 jahre", "mindestens fünf jahre", "5+ jahre", "5+ years", "5 years of experience"]
+  weight: -5
+- terms: ["ausbildung zum", "ausbildung zur", "ausbildung als", "apprenticeship"]
+  weight: -8
+- terms: ["werkstudent", "working student"]
+  weight: -3
+- terms: ["praktikum", "praktikant", "internship"]
+  weight: -3
+- terms: ["zeitarbeit", "arbeitnehmerüberlassung"]
+  weight: -2
