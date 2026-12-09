@@ -38,7 +38,7 @@
   weight: 2
 - terms: ["nlp", "natural language processing", "sprachverarbeitung", "computerlinguistik"]
   weight: 2
-- terms: ["knowledge graph", "wissensgraph"]
+- terms: ["knowledge graph", "wissensgraph", "knowledge engineer", "knowledge engineering", "semantic modelling", "semantic modeling", "semantische modellierung"]
   weight: 3
 - terms: ["embedding"]
   weight: 2
@@ -60,3 +60,19 @@
   weight: -4
 - terms: ["pflichtpraktikum", "mandatory internship", "compulsory internship"]
   weight: -4
+- terms: ["ontology", "ontologie", "ontologien", "ontology engineering"]
+  weight: 3
+- terms: ["graphrag", "graph rag", "graph-rag"]
+  weight: 3
+- terms: ["neo4j", "graph database", "graphdatenbank", "cypher"]
+  weight: 2
+- terms: ["semantic web", "rdf", "sparql", "linked data", "linked open data"]
+  weight: 2
+- terms: ["information extraction", "informationsextraktion", "entity extraction", "relation extraction", "named entity recognition"]
+  weight: 2
+- terms: ["text mining", "textmining", "document understanding", "dokumentenanalyse"]
+  weight: 2
+- terms: ["scientific literature", "wissenschaftliche literatur", "research data", "forschungsdaten", "fair data"]
+  weight: 2
+- terms: ["model context protocol", "mcp server", "mcp-server"]
+  weight: 2

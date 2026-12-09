@@ -47,12 +47,14 @@ def ba_get(url, params=None, tries=4):
 def fetch_arbeitsagentur(cfg):
     """Search the Bundesagentur für Arbeit job board (official public API)."""
     jobs = {}
+    germany = cfg.get("region", "nrw") == "germany"
     for term in cfg["search_terms"]:
-        for city in cfg["cities"]:
+        for city in ([None] if germany else cfg["cities"]):  # Germany-wide: one query without a place
             for offer in cfg["offer_types"]:
-                params = {"was": term, "wo": city, "umkreis": cfg["radius_km"],
-                          "angebotsart": offer, "veroeffentlichtseit": cfg["days_back"],
+                params = {"was": term, "angebotsart": offer, "veroeffentlichtseit": cfg["days_back"],
                           "size": 100, "page": 1}
+                if city:
+                    params.update({"wo": city, "umkreis": cfg["radius_km"]})
                 try:
                     r = ba_get(f"{BA_BASE}/pc/v6/jobs", params)
                 except requests.RequestException as e:
@@ -61,7 +63,8 @@ def fetch_arbeitsagentur(cfg):
                 for e in r.json().get("ergebnisliste", []):
                     locs = e.get("stellenlokationen") or [{}]
                     addr = locs[0].get("adresse", {})
-                    if addr.get("region") != "NORDRHEIN_WESTFALEN":
+                    in_nrw = addr.get("region") == "NORDRHEIN_WESTFALEN"
+                    if not in_nrw and not germany:
                         continue
                     ref = e["referenznummer"]
                     jobs[f"ba:{ref}"] = {
@@ -72,9 +75,10 @@ def fetch_arbeitsagentur(cfg):
                         "posted": e.get("datumErsteVeroeffentlichung", ""),
                         "url": f"https://www.arbeitsagentur.de/jobsuche/jobdetail/{ref}",
                         "description": "", "_ref": ref,
+                        "region": "NRW" if in_nrw else BA_STATES.get(addr.get("region") or "", ""),
                     }
                 time.sleep(0.2)
-        print(f"  Arbeitsagentur: '{term}' done, {len(jobs)} unique NRW jobs so far")
+        print(f"  Arbeitsagentur: '{term}' done, {len(jobs)} unique jobs so far")
     return jobs
 
 
@@ -82,6 +86,21 @@ def fetch_ba_description(ref):
     enc = base64.b64encode(ref.encode()).decode()
     d = ba_get(f"{BA_BASE}/pc/v4/jobdetails/{enc}").json()
     return d.get("stellenangebotsBeschreibung", ""), d.get("allianzpartnerUrl", "")
+
+
+# Arbeitsagentur region names -> the state codes Indeed uses (NRW is written "NRW" everywhere)
+BA_STATES = {"BADEN_WUERTTEMBERG": "BW", "BAYERN": "BY", "BERLIN": "BE", "BRANDENBURG": "BB",
+             "BREMEN": "HB", "HAMBURG": "HH", "HESSEN": "HE", "MECKLENBURG_VORPOMMERN": "MV",
+             "NIEDERSACHSEN": "NI", "RHEINLAND_PFALZ": "RP", "SAARLAND": "SL", "SACHSEN": "SN",
+             "SACHSEN_ANHALT": "ST", "SCHLESWIG_HOLSTEIN": "SH", "THUERINGEN": "TH",
+             "NORDRHEIN_WESTFALEN": "NRW"}
+
+
+def indeed_region(location):
+    """Indeed locations look like "Köln, NW, Germany": NW = NRW, otherwise the state code (e.g. BE, BY)."""
+    parts = [x.strip() for x in location.split(",")]
+    state = parts[-2] if len(parts) >= 3 else ""
+    return "NRW" if state == "NW" else state
 
 
 def fetch_indeed(cfg):
@@ -95,7 +114,7 @@ def fetch_indeed(cfg):
     for term in cfg["search_terms"]:
         try:
             df = scrape_jobs(site_name=["indeed"], search_term=term,
-                             location="Nordrhein-Westfalen, Germany", country_indeed="Germany",
+                             location=cfg.get("indeed_location", "Nordrhein-Westfalen, Germany"), country_indeed="Germany",
                              hours_old=cfg["days_back"] * 24,
                              results_wanted=cfg["indeed_results_per_term"],
                              description_format="markdown", verbose=0)
@@ -108,6 +127,7 @@ def fetch_indeed(cfg):
                 "id": jid, "source": "Indeed",
                 "title": str(row.get("title") or ""), "company": str(row.get("company") or ""),
                 "location": str(row.get("location") or ""),
+                "region": indeed_region(str(row.get("location") or "")),
                 "posted": str(row.get("date_posted") or ""),
                 "url": str(row.get("job_url") or ""),
                 "description": str(row.get("description") or ""),
@@ -232,7 +252,7 @@ def main():
         jobs.update(fetch_indeed(cfg))
     jobs = dedupe_same_posting(jobs)
     new = {k: v for k, v in jobs.items() if k not in seen}
-    print(f"   {len(jobs)} jobs in NRW, {len(new)} new since last run")
+    print(f"   {len(jobs)} jobs found, {len(new)} new since last run")
     if not new:
         print("Nothing new. Done.")
         return

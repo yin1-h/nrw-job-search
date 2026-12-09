@@ -98,6 +98,9 @@
     <option value="ignore">Not interested</option>
   </select>
   <select id="fsource"><option value="">All sources</option><option>Arbeitsagentur</option><option>Indeed</option></select>
+  <select id="fregion" title="Rest of Germany = the Germany-wide knowledge-graph search (config_germany.yaml)">
+    <option value="">All regions</option><option value="nrw">NRW only</option><option value="de">Rest of Germany</option>
+  </select>
   <label>Min. score <input type="number" id="minscore" value="5" style="width:56px"></label>
   <select id="sort"><option value="score">Sort by score</option><option value="date">Sort by date</option></select>
   <select id="jobtype" title="Student jobs: Werkstudent, HiWi, internship (no thesis or senior roles)">
@@ -185,6 +188,8 @@ function filtered() {
     if (q && !`${j.title} ${j.company} ${j.location} ${j.description}`.toLowerCase().includes(q)) return false;
     if (fs === "none" ? j.status : fs && j.status !== fs) return false;
     if (src && j.source !== src) return false;
+    const rg = $("fregion").value;
+    if (rg && (j.region === "NRW") !== (rg === "nrw")) return false;
     if ((j.kw_score ?? 0) < min) return false;
     const jt = $("jobtype").value;
     if (jt !== "all" && jobType(j.title) !== jt) return false;
@@ -208,7 +213,7 @@ function render() {
       <div class="score">${j.kw_score ?? ""}</div>
       <div>
         <div class="t">${esc(j.title)}${j.first_day === latestRun ? '<span class="badge new">new</span>' : ""}${j.status ? `<span class="badge st-${j.status}">${STATUS[j.status]}</span>` : ""}</div>
-        <div class="sub">${esc(j.company)} · ${esc(j.location)} · ${esc(String(j.posted).slice(0, 10))} · ${esc(j.source)}</div>
+        <div class="sub">${esc(j.company)} · ${esc(j.location)}${j.region && j.region !== "NRW" && !String(j.location).includes(`, ${j.region},`) ? ` (${esc(j.region)})` : ""} · ${esc(String(j.posted).slice(0, 10))} · ${esc(j.source)}</div>
       </div>
     </div>`).join("") : '<div class="empty">No jobs match the filters</div>';
   if (selId && !shown.some(j => j.id === selId)) selId = null;
@@ -244,7 +249,7 @@ function showDetail(id) {
   const words = (j.kw_hits || "").split(",").map(s => s.trim().replace(/\([+-]?\d+\)$/, "")).filter(w => w.length > 2);
   $("detail").innerHTML = `
     <h2>${esc(j.title)}</h2>
-    <div class="meta">${esc(j.company)} · ${esc(j.location)} · posted ${esc(String(j.posted).slice(0, 10))} · source ${esc(j.source)} · score <b>${j.kw_score}</b></div>
+    <div class="meta">${esc(j.company)} · ${esc(j.location)}${j.region && j.region !== "NRW" && !String(j.location).includes(`, ${j.region},`) ? ` (${esc(j.region)})` : ""} · posted ${esc(String(j.posted).slice(0, 10))} · source ${esc(j.source)} · score <b>${j.kw_score}</b></div>
     <div class="actions">
       <a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">🔗 Open original page</a>
       ${j.company_url ? `<a class="btn" style="background:#5b6573" href="${esc(/^https?:/.test(j.company_url) ? j.company_url : "https://" + j.company_url)}" target="_blank" rel="noopener">🏢 Company website</a>` : ""}
@@ -697,7 +702,7 @@ async function setStatus(j, st) {
 }
 
 $("list").onclick = e => { const it = e.target.closest(".item"); if (it) showDetail(it.dataset.id); };
-["q", "fstatus", "fsource", "minscore", "sort", "jobtype", "hideignored"].forEach(id => $(id).addEventListener("input", render));
+["q", "fstatus", "fsource", "fregion", "minscore", "sort", "jobtype", "hideignored"].forEach(id => $(id).addEventListener("input", render));
 
 document.addEventListener("keydown", e => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
@@ -711,8 +716,10 @@ document.addEventListener("keydown", e => {
 
 // run a new search in the background and follow its log
 $("runbtn").onclick = async () => {
-  // student view searches Werkstudent / HiWi jobs, the other views search full-time jobs
-  const config = $("jobtype").value === "now" ? "config_student.yaml" : "config.yaml";
+  // "Rest of Germany" runs the Germany-wide knowledge-graph search; otherwise the student view
+  // searches Werkstudent / HiWi jobs and the other views search full-time jobs in NRW
+  const config = $("fregion").value === "de" ? "config_germany.yaml"
+               : $("jobtype").value === "now" ? "config_student.yaml" : "config.yaml";
   const r = await fetch("/api/run", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({config})});
   if (!r.ok) { alert("A search is already running"); return; }
   pollRun();

@@ -1,0 +1,33 @@
+# ===== Germany-wide search: knowledge graph / LLM information extraction jobs =====
+# The NRW search (config.yaml) covers everything near home; this one looks at all of Germany,
+# but only for the specialist topics of the knowledge-graph project.
+# Run:  python job_search.py --config config_germany.yaml --no-llm
+# Scored with keywords.yaml (same as the full-time search).
+
+search_terms:
+  - Knowledge Graph
+  - Wissensgraph
+  - Ontology Engineer
+  - Ontologie
+  - Semantic Web
+  - Neo4j
+  - GraphRAG
+  - Knowledge Engineer
+  - Information Extraction
+  - Text Mining
+  - LLM Engineer
+  - NLP Engineer
+  - RAG Engineer
+  - Research Data Management
+
+# region: germany = no city, no NRW filter (nrw is the default for the other settings files)
+region: germany
+
+days_back: 30
+# 1 = regular job, 34 = internship/trainee
+offer_types: [1, 34]
+max_details_per_run: 300
+
+use_indeed: true
+indeed_location: Germany
+indeed_results_per_term: 30

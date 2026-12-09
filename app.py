@@ -38,6 +38,7 @@ def load_jobs():
     for f in sorted((HERE / "output").glob("*/jobs_full.json")):  # sorted by date -> newest last
         for j in json.loads(f.read_text(encoding="utf-8")):
             j["run"] = f.parent.name
+            j.setdefault("region", "NRW")  # runs before the Germany-wide search were NRW only
             j.setdefault("first_seen", jobs.get(j["id"], {}).get("first_seen", f.parent.name))
             jobs[j["id"]] = j
     return list(jobs.values())
@@ -224,7 +225,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 RUN_LOG.parent.mkdir(exist_ok=True)
                 config = body.get("config", "config.yaml")
-                if config not in ("config.yaml", "config_student.yaml"):
+                if config not in ("config.yaml", "config_student.yaml", "config_germany.yaml"):
                     self.send(400, {"error": "unknown config"})
                     return
                 args = [sys.executable, str(HERE / "job_search.py"), "--no-llm", "--config", config]

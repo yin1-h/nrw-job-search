@@ -21,4 +21,4 @@ python app.py                               # opens http://localhost:8780
 
 PDF export needs `pdflatex` (MiKTeX or TeX Live). The pronunciation analysis downloads about 1.7 GB of speech models on first use and runs on the CPU. `profile.md`, `personal.yaml` and all results (`data/`, `output/`, `applications/`, `cv/`) are git-ignored.
 
-Command-line search: `python job_search.py --no-llm` (full-time) or `python job_search.py --config config_student.yaml --no-llm` (student jobs). `daily_search.bat` runs both and can be scheduled with the Windows Task Scheduler.
+Command-line search: `python job_search.py --no-llm` (full-time) , `python job_search.py --config config_student.yaml --no-llm` (student jobs) or `python job_search.py --config config_germany.yaml --no-llm` (Germany-wide search for knowledge-graph, ontology and LLM information-extraction jobs; filter with "Rest of Germany" in the board). `daily_search.bat` runs all three and can be scheduled with the Windows Task Scheduler.
