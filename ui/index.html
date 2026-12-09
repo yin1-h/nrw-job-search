@@ -29,6 +29,15 @@
   .sub { color: var(--muted); font-size: 12.5px; }
   .badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; margin-left: 4px; color: #fff; vertical-align: 1px; }
   .badge.new { background: #d9822b; }
+  #topicwrap { position: relative; }
+  #topicbtn.on { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+  #topicpanel { position: absolute; top: 36px; left: 0; z-index: 9; width: 340px; max-height: 70vh; display: none; flex-direction: column;
+                background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+  #topicpanel.open { display: flex; }
+  #topichead { display: flex; gap: 6px; align-items: center; padding: 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #topiclist { overflow-y: auto; padding: 4px 8px 8px; }
+  #topiclist label { display: flex; gap: 6px; align-items: center; padding: 2px 0; cursor: pointer; }
+  #topiclist .n { margin-left: auto; color: #888; font-size: 12px; }
   .st-interested { background: var(--s-interested); } .st-applied { background: var(--s-applied); }
   .st-interview { background: var(--s-interview); } .st-rejected { background: var(--s-rejected); } .st-ignore { background: var(--s-ignore); }
   .item.dim { opacity: .55; }
@@ -98,6 +107,19 @@
     <option value="ignore">Not interested</option>
   </select>
   <select id="fsource"><option value="">All sources</option><option>Arbeitsagentur</option><option>Indeed</option></select>
+  <span id="topicwrap">
+    <button id="topicbtn" title="Show only jobs that match the chosen keyword groups">🏷 Topics</button>
+    <div id="topicpanel">
+      <div id="topichead">
+        <input type="search" id="topicfilter" placeholder="Find topic…" style="flex:1;min-width:120px">
+        <select id="topicmode" title="Any = a job matches at least one chosen topic; All = it matches every chosen topic">
+          <option value="any">Any</option><option value="all">All</option>
+        </select>
+        <button id="topicclear">Clear</button>
+      </div>
+      <div id="topiclist"></div>
+    </div>
+  </span>
   <select id="fregion" title="Rest of Germany = the Germany-wide knowledge-graph search (config_germany.yaml)">
     <option value="">All regions</option><option value="nrw">NRW only</option><option value="de">Rest of Germany</option>
   </select>
@@ -167,6 +189,8 @@ function jobType(title) {
   return STUDENT.test(title) ? "now" : "after";
 }
 let jobs = [], shown = [], selId = null, latestRun = "";
+// topic filter: names of keyword groups (their first term), kept between visits
+const TOPICS = new Set(JSON.parse(localStorage.getItem("topics") || "[]"));
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -177,6 +201,7 @@ async function loadJobs() {
   for (const j of jobs) j.first_day = String(j.first_seen).slice(0, 10);
   latestRun = jobs.reduce((m, j) => j.first_day > m ? j.first_day : m, "");
   if (!jobs.some(j => j.first_day !== latestRun)) latestRun = "-";  // only one search day so far: nothing is "new"
+  topicList();
   render();
 }
 
@@ -188,6 +213,10 @@ function filtered() {
     if (q && !`${j.title} ${j.company} ${j.location} ${j.description}`.toLowerCase().includes(q)) return false;
     if (fs === "none" ? j.status : fs && j.status !== fs) return false;
     if (src && j.source !== src) return false;
+    if (TOPICS.size) {
+      const has = t => (j.topics || []).includes(t);
+      if ($("topicmode").value === "all" ? ![...TOPICS].every(has) : ![...TOPICS].some(has)) return false;
+    }
     const rg = $("fregion").value;
     if (rg && (j.region === "NRW") !== (rg === "nrw")) return false;
     if ((j.kw_score ?? 0) < min) return false;
@@ -713,6 +742,37 @@ document.addEventListener("keydown", e => {
   if (e.key === "k" || e.key === "ArrowUp") { const n = shown[Math.max(i - 1, 0)]; if (n) { showDetail(n.id); document.querySelector(".item.sel")?.scrollIntoView({block: "nearest"}); } e.preventDefault(); }
   if (e.key === "o" && selId) window.open(jobs.find(j => j.id === selId).url, "_blank");
 });
+
+// ---- topic filter (multi-select keyword groups)
+function topicList() {
+  const n = {};
+  for (const j of jobs) for (const t of j.topics || []) n[t] = (n[t] || 0) + 1;
+  for (const t of [...TOPICS]) if (!(t in n)) TOPICS.delete(t);  // keyword group renamed or removed
+  const q = $("topicfilter").value.trim().toLowerCase();
+  // chosen topics first, then the most frequent
+  const names = Object.keys(n).sort((a, b) => (TOPICS.has(b) - TOPICS.has(a)) || n[b] - n[a] || a.localeCompare(b));
+  $("topiclist").innerHTML = names.filter(t => !q || t.includes(q) || TOPICS.has(t)).map(t =>
+    `<label><input type="checkbox" value="${esc(t)}" ${TOPICS.has(t) ? "checked" : ""}> ${esc(t)}<span class="n">${n[t]}</span></label>`).join("")
+    || '<div class="hint">No topics</div>';
+  $("topicbtn").textContent = TOPICS.size ? `🏷 Topics (${TOPICS.size})` : "🏷 Topics";
+  $("topicbtn").classList.toggle("on", TOPICS.size > 0);
+  $("topicbtn").title = TOPICS.size ? `${$("topicmode").value === "all" ? "All of" : "Any of"}: ${[...TOPICS].join(", ")}`
+                                    : "Show only jobs that match the chosen keyword groups";
+}
+function topicsChanged() {
+  localStorage.setItem("topics", JSON.stringify([...TOPICS]));
+  localStorage.setItem("topicmode", $("topicmode").value);
+  topicList();
+  render();
+}
+$("topicmode").value = localStorage.getItem("topicmode") || "any";
+$("topicbtn").onclick = e => { e.stopPropagation(); $("topicpanel").classList.toggle("open"); if ($("topicpanel").classList.contains("open")) $("topicfilter").focus(); };
+$("topicpanel").onclick = e => e.stopPropagation();
+document.addEventListener("click", () => $("topicpanel").classList.remove("open"));
+$("topiclist").onchange = e => { const t = e.target.value; e.target.checked ? TOPICS.add(t) : TOPICS.delete(t); topicsChanged(); };
+$("topicfilter").oninput = topicList;
+$("topicmode").onchange = topicsChanged;
+$("topicclear").onclick = () => { TOPICS.clear(); $("topicfilter").value = ""; topicsChanged(); };
 
 // run a new search in the background and follow its log
 $("runbtn").onclick = async () => {

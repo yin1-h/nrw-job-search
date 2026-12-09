@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
             # scores always follow the current keyword files (student runs use the student keywords)
             compiled = {k: keywords.compile_groups(keywords.load(k)) for k in keywords.FILES}
             for j in jobs:
-                j["kw_score"], j["kw_hits"] = keywords.score(j, compiled[keywords.kind_of(j["run"])])
+                j["kw_score"], j["kw_hits"], j["topics"] = keywords.match(j, compiled[keywords.kind_of(j["run"])])
                 j["status"] = status.get(j["id"], {}).get("status", "")
                 j["note"] = status.get(j["id"], {}).get("note", "")
             self.send(200, jobs)

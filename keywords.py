@@ -64,11 +64,12 @@ def compile_groups(groups):
     return out
 
 
-def score(job, compiled):
-    """(score, 'term(+w), ...') of one job; compiled = compile_groups(groups)."""
+def match(job, compiled):
+    """(score, 'term(+w), ...', topics) of one job; compiled = compile_groups(groups).
+    topics = the matched groups with a positive weight, named by their first term (topic filter in the board)."""
     title = (job.get("title") or "").lower()
     text = f"{title} {(job.get('description') or '').lower()}"
-    total, hits = 0, []
+    total, hits, topics = 0, [], []
     for g, pats in compiled:
         found = next((p for p in pats if p.search(text)), None)
         if found is None:
@@ -77,7 +78,15 @@ def score(job, compiled):
         total += w
         term = g["terms"][pats.index(found)]
         hits.append(f"{term}({w:+d})")
-    return total, ", ".join(hits)
+        if g["weight"] > 0:
+            topics.append(g["terms"][0])
+    return total, ", ".join(hits), topics
+
+
+def score(job, compiled):
+    """(score, 'term(+w), ...') of one job."""
+    total, hits, _ = match(job, compiled)
+    return total, hits
 
 
 SUGGEST = """Job postings in Germany are written in German or English. For the search term below, list other
