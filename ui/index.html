@@ -359,7 +359,8 @@ function renderLetter(j, lang, d) {
 // Speech: Web Speech API (Chrome / Edge; in Chrome the audio is transcribed by Google's servers).
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const IV = {job: null, lang: "de", style: "realistic", history: [], busy: false, ended: false, done: false,
-            rec: null, listening: false, silence: null, t0: 0, clock: null};
+            rec: null, listening: false, silence: null, t0: 0, clock: null,
+            session: "", stream: null, recorder: null, chunks: [], uploads: []};
 const ivLocale = () => IV.lang === "de" ? "de-DE" : "en-US";
 
 async function showSavedInterviews(j) {
@@ -385,7 +386,8 @@ function ivOpenWindow(j, title) {
 }
 
 function openInterview(j, lang) {
-  Object.assign(IV, {lang, history: [], busy: false, ended: false, done: false});
+  Object.assign(IV, {lang, history: [], busy: false, ended: false, done: false, uploads: [],
+                     session: new Date().toISOString().replace(/\D/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6)});
   ivOpenWindow(j, `Mock interview (${lang === "de" ? "Deutsch" : "English"}) · ${j.title} · ${j.company}`);
   ivFillVoices();
   $("ivfoot").style.display = "none";
@@ -403,7 +405,9 @@ function openInterview(j, lang) {
           <option value="tough">Tough</option>
         </select></label>
       <p class="hint">${SR ? "Speech input works in Chrome and Edge. In Chrome your voice is transcribed by Google's servers." :
-        "Speech input is not available in this browser (use Chrome or Edge); you can still type your answers."}</p>
+        "Speech input is not available in this browser (use Chrome or Edge); you can still type your answers."}
+        Spoken answers are also recorded and analysed on this computer (open-source speech models, nothing is uploaded):
+        the feedback then covers pronunciation, speaking speed, pauses and filler words. Recordings are kept in the job's folder.</p>
       <button class="primary" id="ivstart">▶ Start interview</button>
     </div>`;
   $("ivstart").onclick = () => { IV.style = $("ivstyle").value; ivStart(); };
@@ -420,7 +424,7 @@ function ivStart() {
 
 function ivRender(extra = "") {
   $("ivchat").innerHTML = IV.history.map(h => `
-    <div class="msg ${h.role}"><div class="who">${h.role === "interviewer" ? "Interviewer" : "You"}</div>${esc(h.text)}</div>`).join("") + extra;
+    <div class="msg ${h.role}"><div class="who">${h.role === "interviewer" ? "Interviewer" : "You" + (h.spoken ? " 🎙" : "")}</div>${esc(h.text)}</div>`).join("") + extra;
   $("ivchat").scrollTop = 1e9;
 }
 
@@ -453,9 +457,49 @@ function ivSend() {
   const text = $("ivinput").value.trim();
   if (!text || IV.busy || IV.ended || IV.done) return;
   ivMicStop();
-  IV.history.push({role: "candidate", text});
+  const turn = IV.history.filter(h => h.role === "candidate").length;
+  const spoken = ivRecFinish(turn);
+  IV.history.push({role: "candidate", text, spoken});
   $("ivinput").value = "";
   ivTurn();
+}
+
+// ---- recording of spoken answers (for the local pronunciation analysis)
+async function ivRecStart() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) return;
+  try {
+    if (!IV.stream) IV.stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    if (!IV.recorder) {
+      IV.chunks = [];
+      IV.recorder = new MediaRecorder(IV.stream);
+      IV.recorder.ondataavailable = e => { if (e.data.size) IV.chunks.push(e.data); };
+      IV.recorder.start();
+    } else if (IV.recorder.state === "paused") IV.recorder.resume();
+  } catch (_) { /* no recording: the feedback just has no pronunciation part */ }
+}
+
+function ivRecPause() { if (IV.recorder && IV.recorder.state === "recording") IV.recorder.pause(); }
+
+function ivRecFinish(turn) {
+  const rec = IV.recorder;
+  if (!rec) return false;
+  IV.recorder = null;
+  const chunks = IV.chunks;
+  IV.uploads.push(new Promise(done => {
+    rec.onstop = async () => {
+      const blob = new Blob(chunks, {type: rec.mimeType || "audio/webm"});
+      const q = new URLSearchParams({id: IV.job.id, session: IV.session, turn, lang: IV.lang});
+      try { await fetch(`/api/interview/audio?${q}`, {method: "POST", body: blob}); } catch (_) {}
+      done();
+    };
+    rec.stop();
+  }));
+  return true;
+}
+
+function ivRecRelease() {
+  if (IV.recorder) { try { IV.recorder.stop(); } catch (_) {} IV.recorder = null; }
+  if (IV.stream) { IV.stream.getTracks().forEach(t => t.stop()); IV.stream = null; }
 }
 
 // ---- read aloud
@@ -501,6 +545,7 @@ function ivMicStart() {
   };
   IV.rec = rec; IV.listening = true;
   rec.start();
+  ivRecStart();
   $("ivmic").classList.add("on"); $("ivmic").textContent = "⏹ Stop";
 }
 
@@ -508,6 +553,7 @@ function ivMicStop() {
   clearTimeout(IV.silence);
   IV.listening = false;
   if (IV.rec) { try { IV.rec.stop(); } catch (_) {} IV.rec = null; }
+  ivRecPause();
   $("ivmic").classList.remove("on"); $("ivmic").textContent = "🎙 Speak";
 }
 
@@ -515,9 +561,13 @@ function ivMicStop() {
 async function ivFeedback() {
   ivMicStop(); speechSynthesis.cancel(); clearInterval(IV.clock);
   IV.done = true; IV.busy = true; ivButtons();
-  ivRender('<div class="ivfeedback"><p class="hint">⏳ Writing your feedback… (usually 20–60 s)</p></div>');
+  const spoken = IV.history.some(h => h.spoken);
+  ivRender(`<div class="ivfeedback"><p class="hint">⏳ ${spoken ? "Analysing your pronunciation on this computer and writing" : "Writing"} your feedback…
+    (usually 20–60 s${spoken ? "; the first time up to 2 min while the speech models load" : ""})</p></div>`);
   try {
-    const r = await api("/api/interview/feedback", {id: IV.job.id, lang: IV.lang, style: IV.style, history: IV.history});
+    await Promise.all(IV.uploads);
+    ivRecRelease();
+    const r = await api("/api/interview/feedback", {id: IV.job.id, lang: IV.lang, style: IV.style, history: IV.history, session: IV.session});
     const d = await r.json();
     if (!r.ok) throw new Error(d.error);
     ivRender(`<div class="ivfeedback">${md(d.feedback, [])}<p class="hint">Saved: ${esc(d.path)}</p></div>`);
@@ -534,7 +584,7 @@ async function ivFeedback() {
 function ivClose() {
   const unsaved = IV.history.some(h => h.role === "candidate") && !IV.done && $("ivfoot").style.display !== "none";
   if (unsaved && !confirm("Close without feedback? This interview will not be saved.")) return;
-  ivMicStop(); speechSynthesis.cancel(); clearInterval(IV.clock);
+  ivMicStop(); ivRecRelease(); speechSynthesis.cancel(); clearInterval(IV.clock);
   $("iv").style.display = "none";
 }
 

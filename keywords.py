@@ -88,7 +88,7 @@ Lowercase. At most 8 terms, without the term itself. Answer with a JSON array of
 
 def suggest(terms, cfg):
     import letters
-    out = letters.chat(cfg, cfg["letter"]["model"], [
+    out = letters.chat(cfg, cfg.get("light_model", cfg["letter"]["model"]), [
         {"role": "system", "content": SUGGEST},
         {"role": "user", "content": "Search term: " + " / ".join(terms)}], 2000)
     m = re.search(r"\[.*\]", out, re.S)

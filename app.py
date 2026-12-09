@@ -147,6 +147,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         global run_proc
         length = int(self.headers.get("Content-Length", 0))
+        url = urlparse(self.path)
+        if url.path == "/api/interview/audio":  # raw recording of one spoken answer
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            job = find_job(q.get("id", ""))
+            data = self.rfile.read(length)
+            try:
+                interview.store_audio(job, q.get("session", ""), int(q.get("turn", -1)), q.get("lang", "de"), data)
+                self.send(200, {"ok": True})
+            except Exception as e:
+                self.send(400, {"error": str(e)})
+            return
         body = json.loads(self.rfile.read(length) or b"{}")
         if self.path == "/api/status":
             with LOCK:
@@ -203,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/interview/turn":
                     self.send(200, interview.next_turn(job, lang, style, history, load_cfg()))
                 else:
-                    self.send(200, interview.feedback(job, lang, style, history, load_cfg()))
+                    self.send(200, interview.feedback(job, lang, style, history, load_cfg(), body.get("session", "")))
             except Exception as e:  # shown to the user in the page
                 self.send(500, {"error": str(e)})
         elif self.path == "/api/run":

@@ -51,9 +51,13 @@ letter:
   max_tokens: 8000
 
 # --- Mock interview button in the job board (same LLM connection as the letters) ---
-# One interview uses about 10-12 requests of `model` plus 1 of `feedback_model`.
+# RWTHgpt daily limits: gpt-6-sol 60, gpt-6-luna 250; the open models (gpt-oss-120b, Mistral, Qwen) are
+# hosted by RWTH and much less limited. One interview = about 10-12 interviewer turns + 1 feedback.
 interview:
-  model: gpt-6-sol           # the interviewer (about 2 s per answer); gpt-6-luna has a larger daily quota
-  feedback_model: gpt-6-sol  # the coach feedback after the interview
+  model: gpt-oss-120b        # the interviewer: fast (about 1 s) and natural; gpt-6-luna asks sharper follow-ups
+  feedback_model: gpt-6-sol  # the coach feedback (1 request per interview): quality matters most here
   feedback_language: same    # "same" = language of the interview, or e.g. "English"
   questions: 10              # rough number of interviewer questions
+
+# Light tasks (synonym suggestions in the keyword editor)
+light_model: gpt-oss-120b

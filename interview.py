@@ -1,13 +1,21 @@
 """Mock job interviews: an LLM plays the interviewer for one job posting, then gives feedback.
 
 The browser keeps the conversation and sends it with every turn (the server keeps no state).
-Speech recognition and read-aloud run in the browser (Web Speech API); this module only sees text.
-Finished interviews are saved as Markdown in the job's folder: applications/<job>/interview_<lang>_<time>.md
+Speech recognition for typing and read-aloud run in the browser (Web Speech API). Spoken answers are
+also recorded and uploaded; pronounce.py analyses them locally (pronunciation, fluency) in the background,
+and the coach feedback uses that analysis.
+Finished interviews are saved as Markdown in the job's folder: applications/<job>/interview_<lang>_<time>.md;
+recordings and their analysis in applications/<job>/interview_audio/<session>/.
 """
 import datetime as dt
+import json
 import re
+import threading
+import time
 
 import letters
+
+ANALYSES = {}  # (session, turn) -> "running" | "error: ..." while / if an analysis did not finish
 
 LANGUAGE = {"de": "German", "en": "English"}
 
@@ -61,25 +69,55 @@ FEEDBACK = """You are an experienced interview coach in Germany. Below is the tr
 (interviewer = an AI playing the company, candidate = the user), the job posting and the candidate's CV.
 The candidate's answers were often spoken and transcribed by speech recognition: ignore missing
 punctuation and obvious recognition errors, but do point out real language mistakes.
-
+{speech_note}
 Write the feedback in {feedback_language}, as Markdown with headings, bullet points and bold text only
 (no tables). Translate the headings and labels below into {feedback_language}. Structure:
 
 ## Overall impression
-2-4 sentences, then one bullet each with a score from 1 to 10 for: content, structure, {language} language,
-fit to the job. Judge only the answers that were given; a stopped interview is not a weakness.
+2-4 sentences, then one bullet each with a score from 1 to 10 for: content, structure, grammar,
+natural {language}, {speech_scores}fit to the job. Judge only the answers that were given; a stopped interview is not a weakness.
 
 ## Answer by answer
 For each interviewer question (short title as a ### heading):
 - **Good:** what worked
 - **Improve:** what was missing or weak (examples, numbers, link to the job, length)
-- **Language:** the most important language mistakes as "original" → "corrected" (max. 4; write "none" if fine)
-- **Stronger answer:** a short model answer in {language}, using ONLY facts from the CV
+- **Grammar:** real mistakes as "original" → "corrected" (write "none" if fine)
+- **Natural wording:** phrases that are correct but sound translated, stiff or unusual to a native speaker
+  ("original" → what a native speaker would say, with a few words why; include word choice, collocations,
+  filler phrases, register for a job interview; write "none" if fine)
+{speech_answer}- **Stronger answer:** a short model answer in {language}, using ONLY facts from the CV
+{speech_section}
+## Natural {language} for interviews
+Recurring patterns in the candidate's wording that sound non-native, and 8-12 useful phrases
+for this kind of interview (opening, explaining a project, saying what you don't know yet, asking questions).
 
-## Top 3 things to practise
-Numbered, concrete.
+## Practice plan
+The 3-5 most important things to practise, numbered, each with a concrete exercise.
 
 Be honest and specific; do not invent facts about the candidate."""
+
+SPEECH_NOTE = """
+For answers marked <speech>, a local speech analysis of the recording is given:
+- "recognized": what an open-source speech recognizer understood (it reflects how clearly words were said)
+- words per minute, long pauses, filler words
+- every word with the IPA sounds a phoneme recognizer heard, e.g. studiere[ʃtʊdiːrə]; "!" marks words the
+  recognizer was unsure about (often unclear or unusual pronunciation).
+Compare the heard sounds with the standard {language} pronunciation of each word. The phoneme recognizer is
+imperfect: sound boundaries between neighbouring words blur, notation differs slightly (r / ɾ / ʁ are all fine),
+and single odd sounds can be noise. Report a pronunciation problem only when the evidence is clear
+(a "!" word, a clearly different vowel or consonant, or the same deviation in several words), and say
+"possibly" when unsure. Typical problem areas worth checking: vowel length, ü / ö / ä, ich-Laut [ç] vs
+ach-Laut [x] vs [ʃ], r, final devoicing, word stress in long compound words, English loanwords.
+"""
+SPEECH_ANSWER = """- **Pronunciation:** only for spoken answers: likely mispronounced words as
+  word – heard [IPA] – standard [IPA] – how to say it correctly in plain words (max. 5; "none" if fine)
+"""
+SPEECH_SECTION = """
+## Pronunciation and fluency
+Systematic pronunciation patterns across all spoken answers (with example words and how to fix them),
+speaking speed (words per minute; calm interview speech is roughly 110-150), long pauses, filler words,
+and concrete exercises (e.g. minimal pairs, shadowing a native speaker, recording yourself).
+"""
 
 
 def posting_text(job):
@@ -89,8 +127,53 @@ def posting_text(job):
 
 def settings(cfg):
     ic = cfg.get("interview", {})
-    return {"model": ic.get("model", "gpt-6-sol"), "feedback_model": ic.get("feedback_model", "gpt-6-sol"),
+    return {"model": ic.get("model", "gpt-oss-120b"), "feedback_model": ic.get("feedback_model", "gpt-6-sol"),
             "feedback_language": ic.get("feedback_language", "same"), "questions": ic.get("questions", 10)}
+
+
+# ------------------------------------------------------------------ recordings
+def audio_dir(job, session):
+    if not re.fullmatch(r"[\w\-]{6,40}", session or ""):
+        raise ValueError("bad session id")
+    d = letters.job_folder(job) / "interview_audio" / session
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def store_audio(job, session, turn, lang, data):
+    """Save the recording of answer number `turn` and analyse it in the background."""
+    if not job or turn < 0 or lang not in LANGUAGE or not data:
+        raise ValueError("unknown job, turn, language or empty recording")
+    if len(data) > 30_000_000:
+        raise ValueError("recording too large")
+    d = audio_dir(job, session)
+    rec = d / f"answer_{turn:02d}.webm"
+    rec.write_bytes(data)
+    ANALYSES[(session, turn)] = "running"
+
+    def work():
+        try:
+            import pronounce
+            result = pronounce.analyse(rec, lang)
+            (d / f"answer_{turn:02d}.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+            ANALYSES.pop((session, turn), None)
+        except Exception as e:  # the feedback then simply has no speech analysis for this answer
+            ANALYSES[(session, turn)] = f"error: {e}"
+    threading.Thread(target=work, daemon=True).start()
+
+
+def speech_analyses(job, session, wait=180):
+    """{turn: analysis} of a session; waits for running analyses (up to `wait` seconds)."""
+    if not session:
+        return {}
+    end = time.time() + wait
+    while any(k[0] == session and v == "running" for k, v in ANALYSES.items()) and time.time() < end:
+        time.sleep(0.5)
+    try:
+        d = audio_dir(job, session)
+    except ValueError:
+        return {}
+    return {int(p.stem.split("_")[1]): json.loads(p.read_text(encoding="utf-8")) for p in d.glob("answer_*.json")}
 
 
 def to_messages(history):
@@ -113,22 +196,40 @@ def next_turn(job, lang, style, history, cfg):
     return {"text": out.replace("[END]", "").strip(), "ended": ended}
 
 
-def transcript_md(history):
+def transcript_md(history, speech=None):
+    """Transcript as Markdown; with speech={turn: analysis} the analysis follows each spoken answer."""
+    import pronounce
     who = {"interviewer": "Interviewer", "candidate": "Me"}
-    return "\n\n".join(f"**{who[h['role']]}:** {h['text']}" for h in history)
+    out, turn = [], 0
+    for h in history:
+        out.append(f"**{who[h['role']]}:** {h['text']}")
+        if h["role"] == "candidate":
+            if speech and turn in speech:
+                out.append(f"<speech>\n{pronounce.as_text(speech[turn])}\n</speech>")
+            turn += 1
+    return "\n\n".join(out)
 
 
-def feedback(job, lang, style, history, cfg):
+def feedback(job, lang, style, history, cfg, session=""):
     """Coach feedback on a finished (or stopped) interview; saved with the transcript. Returns {'feedback', 'path'}."""
     if not any(h["role"] == "candidate" for h in history):
         raise RuntimeError("No answers yet: answer at least one question before asking for feedback")
     s = settings(cfg)
     flang = LANGUAGE[lang] if s["feedback_language"] == "same" else s["feedback_language"]
     profile = (letters.HERE / "profile.md").read_text(encoding="utf-8")
+    speech = speech_analyses(job, session)
+    L = LANGUAGE[lang]
+    system = FEEDBACK.format(
+        feedback_language=flang, language=L,
+        speech_note=SPEECH_NOTE.format(language=L) if speech else
+        "\nAll answers were typed or have no recording: do not comment on pronunciation.\n",
+        speech_scores="pronunciation, fluency, " if speech else "",
+        speech_answer=SPEECH_ANSWER if speech else "",
+        speech_section=SPEECH_SECTION if speech else "")
     messages = [
-        {"role": "system", "content": FEEDBACK.format(feedback_language=flang, language=LANGUAGE[lang])},
+        {"role": "system", "content": system},
         {"role": "user", "content": f"<posting>\n{posting_text(job)}\n</posting>\n\n<cv>\n{profile}\n</cv>\n\n"
-                                    f"<transcript>\n{transcript_md(history)}\n</transcript>"},
+                                    f"<transcript>\n{transcript_md(history, speech)}\n</transcript>"},
     ]
     text = letters.chat(cfg, s["feedback_model"], messages, 12000)
     folder = letters.job_folder(job)
