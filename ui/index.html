@@ -52,6 +52,22 @@
   .err { color: #b3261e; }
   #runlog { position: fixed; right: 16px; bottom: 16px; width: 520px; max-height: 240px; overflow: auto; background: #1d2229; color: #d8dde3; font: 12px/1.4 Consolas, monospace; padding: 10px; border-radius: 8px; white-space: pre-wrap; display: none; }
   .hint { color: var(--muted); font-size: 12px; }
+  /* mock interview window */
+  #iv { position: fixed; inset: 0; background: rgba(20, 25, 30, .45); display: none; z-index: 10; }
+  .ivbox { position: absolute; inset: 20px max(20px, 8%); background: var(--panel); border-radius: 10px; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  .ivhead { padding: 12px 18px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .ivhead b { font-size: 15px; }
+  .ivchat { flex: 1; overflow-y: auto; padding: 18px 22px; background: var(--bg); }
+  .msg { max-width: 75%; padding: 9px 13px; border-radius: 10px; margin: 0 0 10px; white-space: pre-wrap; }
+  .msg.interviewer { background: var(--panel); border: 1px solid var(--line); }
+  .msg.candidate { background: var(--accent-soft); margin-left: auto; }
+  .msg .who { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+  .ivfoot { padding: 10px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: flex-end; }
+  #ivinput { min-height: 64px; flex: 1; }
+  #ivmic.on { background: #c62828; color: #fff; border-color: #c62828; }
+  .ivsetup { max-width: 640px; margin: 30px auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px 22px; }
+  .ivsetup p { margin: 6px 0 12px; }
+  .ivfeedback { background: var(--panel); border: 2px solid var(--accent-soft); border-radius: 8px; padding: 14px 20px; margin-top: 16px; }
   @media (max-width: 800px) {  /* narrow window: list on top, details below */
     main { grid-template-columns: 1fr; grid-template-rows: 40% 1fr; }
     #list { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -89,6 +105,23 @@
   <div id="detail"><div class="empty">← Click a job on the left to see the details<br><span class="hint">Shortcuts: j / k next / previous, o open original page</span></div></div>
 </main>
 <div id="runlog"></div>
+<div id="iv"><div class="ivbox">
+  <div class="ivhead">
+    <b id="ivtitle"></b><span class="hint" id="ivclock"></span>
+    <span style="margin-left:auto"></span>
+    <label title="Read the interviewer's questions aloud"><input type="checkbox" id="ivspeak" checked> 🔊 Voice</label>
+    <select id="ivvoice" title="Voice of the interviewer"></select>
+    <label title="The microphone starts after each question; your answer is sent after 3 s of silence"><input type="checkbox" id="ivhands"> Hands-free</label>
+    <button id="ivend" class="primary">🏁 End &amp; get feedback</button>
+    <button id="ivclose">✕ Close</button>
+  </div>
+  <div class="ivchat" id="ivchat"></div>
+  <div class="ivfoot" id="ivfoot">
+    <textarea id="ivinput" placeholder="Your answer… (Enter = send, Shift+Enter = new line)"></textarea>
+    <button id="ivmic" title="Speak your answer (click again to stop)">🎙 Speak</button>
+    <button id="ivsend" class="primary">Send ➤</button>
+  </div>
+</div></div>
 
 <script>
 const STATUS = {interested: "Interested", applied: "Applied", interview: "Interview", rejected: "Rejected", ignore: "Not interested"};
@@ -195,6 +228,12 @@ function showDetail(id) {
       <span class="hint" id="lsaved"></span>
     </div>
     <div id="letterbox"></div>
+    <div class="actions">
+      <span class="hint">Interview practice:</span>
+      <button class="ivbtn" data-lang="de">🎤 Mock interview (Deutsch)</button>
+      <button class="ivbtn" data-lang="en">🎤 Mock interview (English)</button>
+      <span class="hint" id="ivsaved"></span>
+    </div>
     <div class="hits">Matched keywords: ${esc(j.kw_hits || "none")}</div>
     <div class="desc">${j.description ? md(j.description, words) : '<p class="hint">No description was downloaded; use "Open original page".</p>'}</div>`;
   $("detail").scrollTop = 0;
@@ -204,6 +243,8 @@ function showDetail(id) {
   // a saved letter opens the editor; otherwise the button writes a new one
   document.querySelectorAll(".lbtn").forEach(b => b.onclick = () => openLetter(j, b.dataset.lang));
   showSavedLetters(j);
+  document.querySelectorAll(".ivbtn").forEach(b => b.onclick = () => openInterview(j, b.dataset.lang));
+  showSavedInterviews(j);
 }
 
 // ---------------------------------------------------------------- cover letters
@@ -282,6 +323,197 @@ function renderLetter(j, lang, d) {
   };
 }
 
+// ---------------------------------------------------------------- mock interview
+// The conversation lives here in the page; every turn sends the whole history to the server.
+// Speech: Web Speech API (Chrome / Edge; in Chrome the audio is transcribed by Google's servers).
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const IV = {job: null, lang: "de", style: "realistic", history: [], busy: false, ended: false, done: false,
+            rec: null, listening: false, silence: null, t0: 0, clock: null};
+const ivLocale = () => IV.lang === "de" ? "de-DE" : "en-US";
+
+async function showSavedInterviews(j) {
+  const list = await (await fetch(`/api/interviews?id=${encodeURIComponent(j.id)}`)).json();
+  if (selId !== j.id || !Array.isArray(list)) return;
+  $("ivsaved").innerHTML = list.length ? "saved: " + list.map(s =>
+    `<a href="#" data-name="${esc(s.name)}">${esc(s.date)} (${esc(s.lang)})</a>`).join(", ") : "";
+  $("ivsaved").querySelectorAll("a").forEach(a => a.onclick = async e => {
+    e.preventDefault();
+    const d = await (await fetch(`/api/interviews?id=${encodeURIComponent(j.id)}&name=${encodeURIComponent(a.dataset.name)}`)).json();
+    ivOpenWindow(j, `Saved interview · ${a.textContent}`);
+    $("ivfoot").style.display = "none"; $("ivend").style.display = "none";
+    $("ivchat").innerHTML = `<div class="ivfeedback">${md(d.text || d.error || "", [])}</div>`;
+  });
+}
+
+function ivOpenWindow(j, title) {
+  IV.job = j;
+  $("ivtitle").textContent = title;
+  $("ivclock").textContent = "";
+  $("iv").style.display = "block";
+  $("ivfoot").style.display = ""; $("ivend").style.display = "";
+}
+
+function openInterview(j, lang) {
+  Object.assign(IV, {lang, history: [], busy: false, ended: false, done: false});
+  ivOpenWindow(j, `Mock interview (${lang === "de" ? "Deutsch" : "English"}) · ${j.title} · ${j.company}`);
+  ivFillVoices();
+  $("ivfoot").style.display = "none";
+  $("ivchat").innerHTML = `
+    <div class="ivsetup">
+      <b>How it works</b>
+      <p>RWTHgpt plays an interviewer of <b>${esc(j.company)}</b>. It has read this posting and your profile.md.
+      Answer by typing or with 🎙 Speak. When you are done (or the interviewer ends the interview),
+      click <b>🏁 End &amp; get feedback</b>: you get a review of every answer, language corrections and
+      stronger example answers. Transcript and feedback are saved in this job's folder in applications/.</p>
+      <label>Interviewer style
+        <select id="ivstyle">
+          <option value="friendly">Friendly</option>
+          <option value="realistic" selected>Realistic</option>
+          <option value="tough">Tough</option>
+        </select></label>
+      <p class="hint">${SR ? "Speech input works in Chrome and Edge. In Chrome your voice is transcribed by Google's servers." :
+        "Speech input is not available in this browser (use Chrome or Edge); you can still type your answers."}</p>
+      <button class="primary" id="ivstart">▶ Start interview</button>
+    </div>`;
+  $("ivstart").onclick = () => { IV.style = $("ivstyle").value; ivStart(); };
+}
+
+function ivStart() {
+  $("ivfoot").style.display = "";
+  $("ivchat").innerHTML = "";
+  IV.t0 = Date.now();
+  clearInterval(IV.clock);
+  IV.clock = setInterval(() => { const s = Math.floor((Date.now() - IV.t0) / 1000); $("ivclock").textContent = `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
+  ivTurn();
+}
+
+function ivRender(extra = "") {
+  $("ivchat").innerHTML = IV.history.map(h => `
+    <div class="msg ${h.role}"><div class="who">${h.role === "interviewer" ? "Interviewer" : "You"}</div>${esc(h.text)}</div>`).join("") + extra;
+  $("ivchat").scrollTop = 1e9;
+}
+
+async function ivTurn() {
+  IV.busy = true; ivButtons();
+  ivRender('<p class="hint">⏳ The interviewer is thinking…</p>');
+  try {
+    const r = await api("/api/interview/turn", {id: IV.job.id, lang: IV.lang, style: IV.style, history: IV.history});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    if ($("iv").style.display === "none") return;  // window was closed meanwhile
+    IV.history.push({role: "interviewer", text: d.text});
+    IV.ended = d.ended;
+    ivRender(IV.ended ? '<p class="hint">The interviewer has ended the interview. Click 🏁 End &amp; get feedback.</p>' : "");
+    ivSay(d.text);
+  } catch (e) {
+    ivRender(`<p class="err">⚠ ${esc(e.message)}</p><button id="ivretry">Try again</button>`);
+    $("ivretry").onclick = ivTurn;
+  }
+  IV.busy = false; ivButtons();
+}
+
+function ivButtons() {
+  const off = IV.busy || IV.ended || IV.done;
+  $("ivsend").disabled = off; $("ivinput").disabled = off; $("ivmic").disabled = off || !SR;
+  $("ivend").disabled = IV.busy || IV.done || !IV.history.length;
+}
+
+function ivSend() {
+  const text = $("ivinput").value.trim();
+  if (!text || IV.busy || IV.ended || IV.done) return;
+  ivMicStop();
+  IV.history.push({role: "candidate", text});
+  $("ivinput").value = "";
+  ivTurn();
+}
+
+// ---- read aloud
+function ivFillVoices() {
+  const voices = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith(IV.lang));
+  // natural / online voices (Edge) sound much better than the old desktop voices
+  voices.sort((a, b) => (/natural|online|neural/i.test(b.name) - /natural|online|neural/i.test(a.name)) || (/google/i.test(b.name) - /google/i.test(a.name)));
+  $("ivvoice").innerHTML = voices.map(v => `<option value="${esc(v.name)}">${esc(v.name.replace(/^Microsoft /, ""))}</option>`).join("")
+    || "<option value=''>no voice for this language</option>";
+}
+speechSynthesis.onvoiceschanged = () => { if ($("iv").style.display === "block") ivFillVoices(); };
+
+function ivSay(text) {
+  speechSynthesis.cancel();
+  const voice = speechSynthesis.getVoices().find(v => v.name === $("ivvoice").value);
+  if (!$("ivspeak").checked || !voice) { if ($("ivhands").checked && !IV.ended) ivMicStart(); return; }
+  const parts = text.match(/[^.!?]+[.!?]*\s*/g) || [text];  // sentence by sentence (long utterances get cut off in Chrome)
+  parts.forEach((p, i) => {
+    const u = new SpeechSynthesisUtterance(p);
+    u.voice = voice; u.lang = voice.lang;
+    if (i === parts.length - 1) u.onend = () => { if ($("ivhands").checked && !IV.ended && !IV.done) ivMicStart(); };
+    speechSynthesis.speak(u);
+  });
+}
+
+// ---- speech input
+function ivMicStart() {
+  if (!SR || IV.listening || IV.busy || IV.ended || IV.done || $("iv").style.display !== "block") return;
+  speechSynthesis.cancel();
+  const rec = new SR();
+  rec.lang = ivLocale(); rec.continuous = true; rec.interimResults = true;
+  const base = $("ivinput").value ? $("ivinput").value.trimEnd() + " " : "";
+  rec.onresult = e => {
+    let fin = "", interim = "";
+    for (const r of e.results) (r.isFinal ? (fin += r[0].transcript) : (interim += r[0].transcript));
+    $("ivinput").value = base + fin + interim;
+    clearTimeout(IV.silence);
+    if ($("ivhands").checked) IV.silence = setTimeout(() => { if ($("ivinput").value.trim()) ivSend(); }, 3000);
+  };
+  rec.onerror = e => { if (e.error === "not-allowed") alert("Microphone access was blocked. Allow it in the address bar (🎙 icon) and try again."); };
+  rec.onend = () => {  // Chrome stops after a while: restart while the user still wants to speak
+    if (IV.listening && IV.rec === rec) { try { rec.start(); } catch (_) { ivMicStop(); } }
+  };
+  IV.rec = rec; IV.listening = true;
+  rec.start();
+  $("ivmic").classList.add("on"); $("ivmic").textContent = "⏹ Stop";
+}
+
+function ivMicStop() {
+  clearTimeout(IV.silence);
+  IV.listening = false;
+  if (IV.rec) { try { IV.rec.stop(); } catch (_) {} IV.rec = null; }
+  $("ivmic").classList.remove("on"); $("ivmic").textContent = "🎙 Speak";
+}
+
+// ---- feedback and closing
+async function ivFeedback() {
+  ivMicStop(); speechSynthesis.cancel(); clearInterval(IV.clock);
+  IV.done = true; IV.busy = true; ivButtons();
+  ivRender('<div class="ivfeedback"><p class="hint">⏳ Writing your feedback… (usually 20–60 s)</p></div>');
+  try {
+    const r = await api("/api/interview/feedback", {id: IV.job.id, lang: IV.lang, style: IV.style, history: IV.history});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    ivRender(`<div class="ivfeedback">${md(d.feedback, [])}<p class="hint">Saved: ${esc(d.path)}</p></div>`);
+    $("ivchat").scrollTop = $("ivchat").scrollHeight - $("ivchat").querySelector(".ivfeedback").offsetHeight - 40;
+    if (selId === IV.job.id) showSavedInterviews(IV.job);
+  } catch (e) {
+    IV.done = false;
+    ivRender(`<div class="ivfeedback"><p class="err">⚠ ${esc(e.message)}</p></div>`);
+  }
+  IV.busy = false; ivButtons();
+  $("ivfoot").style.display = IV.done ? "none" : "";
+}
+
+function ivClose() {
+  const unsaved = IV.history.some(h => h.role === "candidate") && !IV.done && $("ivfoot").style.display !== "none";
+  if (unsaved && !confirm("Close without feedback? This interview will not be saved.")) return;
+  ivMicStop(); speechSynthesis.cancel(); clearInterval(IV.clock);
+  $("iv").style.display = "none";
+}
+
+$("ivsend").onclick = ivSend;
+$("ivmic").onclick = () => IV.listening ? ivMicStop() : ivMicStart();
+$("ivend").onclick = ivFeedback;
+$("ivclose").onclick = ivClose;
+$("ivinput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ivSend(); } });
+$("ivhands").onchange = () => { if (!$("ivhands").checked) clearTimeout(IV.silence); };
+
 async function save(j, fields) {
   Object.assign(j, fields);
   await fetch("/api/status", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: j.id, ...fields})});
@@ -297,6 +529,7 @@ $("list").onclick = e => { const it = e.target.closest(".item"); if (it) showDet
 
 document.addEventListener("keydown", e => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+  if ($("iv").style.display === "block") { if (e.key === "Escape") ivClose(); return; }
   const i = shown.findIndex(j => j.id === selId);
   if (e.key === "j" || e.key === "ArrowDown") { const n = shown[Math.min(i + 1, shown.length - 1)]; if (n) { showDetail(n.id); document.querySelector(".item.sel")?.scrollIntoView({block: "nearest"}); } e.preventDefault(); }
   if (e.key === "k" || e.key === "ArrowUp") { const n = shown[Math.max(i - 1, 0)]; if (n) { showDetail(n.id); document.querySelector(".item.sel")?.scrollIntoView({block: "nearest"}); } e.preventDefault(); }

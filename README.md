@@ -6,6 +6,7 @@ A small local tool for job hunting in North Rhine-Westphalia (Germany) as a stud
 - **Score**: free keyword scoring (weights in `config.yaml` / `config_student.yaml`).
 - **Board**: local web UI (`app.py`, stdlib HTTP server + vanilla JS) with the full posting text, keyword highlighting, filters, status tracking (Interested / Applied / Interview / Rejected) and notes.
 - **Cover letters**: one click writes a German or English letter (Anschreiben) with any OpenAI-compatible LLM endpoint, using only the facts in your `profile.md`; edit it in the browser and export a PDF via LaTeX.
+- **Mock interviews**: the LLM plays an interviewer of the company (German or English, friendly / realistic / tough), asks one question at a time based on the posting and your profile, and reads its questions aloud. Answer by typing or by voice (Web Speech API in Chrome / Edge; hands-free mode sends after 3 s of silence). At the end you get feedback on every answer with language corrections and stronger example answers; transcript and feedback are saved in the job's folder.
 
 It does **not** apply automatically: you read, edit and send every application yourself.
 

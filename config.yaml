@@ -99,3 +99,11 @@ letter:
   # which is not committed to git. Copy personal.example.yaml to personal.yaml and fill it in.
   model: gpt-6-sol           # best RWTHgpt model; shares its daily quota with the KG generator
   max_tokens: 8000
+
+# --- Mock interview button in the job board (same LLM connection as the letters) ---
+# One interview uses about 10-12 requests of `model` plus 1 of `feedback_model`.
+interview:
+  model: gpt-6-sol           # the interviewer (about 2 s per answer); gpt-6-luna has a larger daily quota
+  feedback_model: gpt-6-sol  # the coach feedback after the interview
+  feedback_language: same    # "same" = language of the interview, or e.g. "English"
+  questions: 10              # rough number of interviewer questions

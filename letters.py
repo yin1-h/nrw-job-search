@@ -66,11 +66,19 @@ def safe_name(s, n):
     return re.sub(r"[^\w\-]+", "_", s, flags=re.ASCII)[:n].strip("_")
 
 
-def job_folder(job):
-    """applications/<YYYY-MM>_<company>_<title>; reused if it already exists for this job."""
+def find_folder(job):
+    """The existing applications/ folder of this job, or None."""
     for f in APPS.glob("*/job.json"):
         if json.loads(f.read_text(encoding="utf-8")).get("id") == job["id"]:
             return f.parent
+    return None
+
+
+def job_folder(job):
+    """applications/<YYYY-MM>_<company>_<title>; reused if it already exists for this job."""
+    found = find_folder(job)
+    if found:
+        return found
     folder = APPS / f"{dt.date.today():%Y-%m}_{safe_name(job['company'], 25)}_{safe_name(job['title'], 30)}"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "job.json").write_text(json.dumps(
@@ -80,12 +88,9 @@ def job_folder(job):
 
 
 def load_letter(job, lang):
-    for f in APPS.glob("*/job.json"):
-        if json.loads(f.read_text(encoding="utf-8")).get("id") == job["id"]:
-            p = f.parent / f"letter_{lang}.json"
-            if p.exists():
-                return json.loads(p.read_text(encoding="utf-8"))
-    return None
+    folder = find_folder(job)
+    p = folder / f"letter_{lang}.json" if folder else None
+    return json.loads(p.read_text(encoding="utf-8")) if p and p.exists() else None
 
 
 def save_letter(job, lang, subject, text):
@@ -96,8 +101,9 @@ def save_letter(job, lang, subject, text):
     return data
 
 
-def write_letter(job, lang, cfg):
-    """Ask the LLM for a letter. Returns {'subject', 'text'}; raises RuntimeError with a readable message."""
+def chat(cfg, model, messages, max_tokens):
+    """One chat completion with the LLM named in personal.yaml's .env; returns the text.
+    Raises RuntimeError with a readable message."""
     from openai import OpenAI, APIError, AuthenticationError, RateLimitError
     lc = cfg["letter"]
     if "env_file" not in lc:
@@ -106,6 +112,23 @@ def write_letter(job, lang, cfg):
     if not env.get("OPENAI_API_KEY") or not env.get("OPENAI_API_BASE"):
         raise RuntimeError(f"OPENAI_API_KEY / OPENAI_API_BASE missing in {lc['env_file']}")
     client = OpenAI(api_key=env["OPENAI_API_KEY"], base_url=env["OPENAI_API_BASE"], timeout=240)
+    try:
+        resp = client.chat.completions.create(model=model, messages=messages, max_completion_tokens=max_tokens)
+    except AuthenticationError as e:
+        raise RuntimeError("RWTHgpt rejected the API key (check OPENAI_API_KEY in the .env file)") from e
+    except RateLimitError as e:
+        raise RuntimeError(f"Daily quota of {model} is used up; try later or set another model in config.yaml") from e
+    except APIError as e:
+        raise RuntimeError(f"RWTHgpt error: {e}") from e
+    out = (resp.choices[0].message.content or "").strip()
+    if not out:
+        raise RuntimeError("The model returned an empty answer; try again")
+    return out
+
+
+def write_letter(job, lang, cfg):
+    """Ask the LLM for a letter. Returns {'subject', 'text'}; raises RuntimeError with a readable message."""
+    lc = cfg["letter"]
     profile = (HERE / "profile.md").read_text(encoding="utf-8")
     posting = (f"Title: {job['title']}\nCompany: {job['company']}\nLocation: {job['location']}\n\n"
                f"{(job.get('description') or '')[:15000]}")
@@ -113,19 +136,7 @@ def write_letter(job, lang, cfg):
         {"role": "system", "content": SYSTEM.format(language=LANGUAGE[lang])},
         {"role": "user", "content": f"<profile>\n{profile}\n</profile>\n\n<posting>\n{posting}\n</posting>"},
     ]
-    try:
-        resp = client.chat.completions.create(model=lc["model"], messages=messages,
-                                              max_completion_tokens=lc.get("max_tokens", 8000))
-    except AuthenticationError as e:
-        raise RuntimeError("RWTHgpt rejected the API key (check OPENAI_API_KEY in the .env file)") from e
-    except RateLimitError as e:
-        raise RuntimeError(f"Daily quota of {lc['model']} is used up; try later or set another "
-                           "letter model in config.yaml") from e
-    except APIError as e:
-        raise RuntimeError(f"RWTHgpt error: {e}") from e
-    out = (resp.choices[0].message.content or "").strip()
-    if not out:
-        raise RuntimeError("The model returned an empty answer; try again")
+    out = chat(cfg, lc["model"], messages, lc.get("max_tokens", 8000))
     m = re.search(r"SUBJECT:\s*(.+)", out)
     subject = m.group(1).strip() if m else ""
     text = out.split("LETTER:", 1)[1].strip() if "LETTER:" in out else out

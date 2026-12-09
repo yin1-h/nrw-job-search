@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import yaml
 
+import interview
 import letters
 
 HERE = Path(__file__).resolve().parent
@@ -100,6 +101,19 @@ class Handler(BaseHTTPRequestHandler):
             running = LETTER_JOBS.get((job["id"], q["lang"]))
             self.send(200, running or letters.load_letter(job, q["lang"]) or {"state": "none"})
             return
+        if url.path == "/api/interviews":  # saved mock interviews of a job; with &name= one transcript
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            job = find_job(q.get("id", ""))
+            if not job:
+                self.send(404, {"error": "unknown job"})
+            elif "name" in q:
+                try:
+                    self.send(200, {"text": interview.read_saved(job, q["name"])})
+                except FileNotFoundError:
+                    self.send(404, {"error": "not found"})
+            else:
+                self.send(200, interview.saved(job))
+            return
         if url.path.startswith("/files/"):  # PDFs inside applications/ only
             p = (letters.APPS / unquote(url.path[len("/files/"):])).resolve()
             if letters.APPS.resolve() in p.parents and p.suffix == ".pdf" and p.exists():
@@ -162,6 +176,19 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 rel = pdf.relative_to(letters.APPS).as_posix()
                 self.send(200, {"url": "/files/" + rel, "path": str(pdf)})
+        elif self.path in ("/api/interview/turn", "/api/interview/feedback"):
+            job = find_job(body.get("id", ""))
+            lang, style, history = body.get("lang"), body.get("style", "realistic"), body.get("history", [])
+            if not job or lang not in interview.LANGUAGE or style not in interview.STYLES:
+                self.send(404, {"error": "unknown job, language or style"})
+                return
+            try:
+                if self.path == "/api/interview/turn":
+                    self.send(200, interview.next_turn(job, lang, style, history, load_cfg()))
+                else:
+                    self.send(200, interview.feedback(job, lang, style, history, load_cfg()))
+            except Exception as e:  # shown to the user in the page
+                self.send(500, {"error": str(e)})
         elif self.path == "/api/run":
             with LOCK:
                 if run_proc is not None and run_proc.poll() is None:
