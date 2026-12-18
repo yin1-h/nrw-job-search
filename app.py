@@ -240,8 +240,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     url = f"http://localhost:{PORT}"
+    # Without this, Windows lets a second copy bind the same port and both run.
+    ThreadingHTTPServer.allow_reuse_address = False
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        # Port taken: the board is most likely already running, so just open it.
+        print(f"Port {PORT} is in use, opening the running job browser at {url}")
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(url)
+        return
     print(f"Job browser running at {url}  (close this window to stop)")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
